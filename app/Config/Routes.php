@@ -8,6 +8,9 @@ use CodeIgniter\Router\RouteCollection;
 $routes->get('/', static fn () => service('response')->setJSON(['app' => 'Miss Pastry API', 'status' => 'ok']));
 
 $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (RouteCollection $routes) {
+    // Preflight CORS untuk Flutter Web / browser
+    $routes->options('(:any)', static fn () => service('response')->setStatusCode(204));
+
     // Publik
     $routes->get('health', 'HealthController::index');
     $routes->post('auth/register', 'AuthController::register');   // SD-02 Registrasi

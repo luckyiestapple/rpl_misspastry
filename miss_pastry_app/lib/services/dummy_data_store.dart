@@ -1,10 +1,553 @@
 import 'package:flutter/material.dart';
-
+import 'api_service.dart';
 /// State Management lokal berbasis List/Map dummy untuk seluruh aktor
 /// (Owner, Anak Owner, dan Customer) sebelum terhubung ke API CodeIgniter 4.
 class DummyDataStore extends ChangeNotifier {
   DummyDataStore._internal();
   static final DummyDataStore instance = DummyDataStore._internal();
+  static String mapBackendStatusToUi(String? backendStatus) {
+    switch ((backendStatus ?? '').toUpperCase()) {
+      case 'DIBAYAR':
+        return 'Dibayar';
+      case 'DALAM_PRODUKSI':
+        return 'Dalam Produksi';
+      case 'SIAP_DIPRODUKSI':
+        return 'Siap Diambil/Dikirim';
+      case 'SELESAI':
+        return 'Selesai';
+      case 'MENUNGGU_KONFIRMASI':
+      default:
+        return 'Menunggu Konfirmasi';
+    }
+  }
+
+  static String mapUiStatusToBackend(String uiStatus) {
+    switch (uiStatus) {
+      case 'Dibayar':
+        return 'DIBAYAR';
+      case 'Dalam Produksi':
+        return 'DALAM_PRODUKSI';
+      case 'Siap Diambil/Dikirim':
+        return 'SIAP_DIPRODUKSI';
+      case 'Selesai':
+        return 'SELESAI';
+      case 'Menunggu Konfirmasi':
+      default:
+        return 'MENUNGGU_KONFIRMASI';
+    }
+  }
+
+  final List<Map<String, dynamic>> cart = [];
+
+  int get cartTotal => cart.fold<int>(
+        0,
+        (sum, item) => sum + ((item['price'] as int) * (item['qty'] as int)),
+      );
+
+  int get cartTotalQty =>
+      cart.fold<int>(0, (sum, item) => sum + (item['qty'] as int));
+
+  Future<void> syncFromBackend() async {
+    try {
+      final role = (ApiService.currentUser?['role'] ?? '').toString().toUpperCase();
+
+      await fetchProducts();
+
+      if (role == 'CUSTOMER') {
+        await fetchCart();
+      }
+
+      if (role == 'OWNER' || role == 'ANAK_OWNER') {
+        await fetchIngredients();
+        await fetchRecipes();
+      }
+
+      await fetchOrders();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> fetchProducts() async {
+    final resProduk = await ApiService.get('/produk');
+    if (resProduk is Map &&
+        resProduk['status'] == true &&
+        resProduk['data'] is List) {
+      final list = resProduk['data'] as List;
+      final palette = [
+        const Color(0xFFF8BBD0),
+        const Color(0xFFFFE0B2),
+        const Color(0xFFC8E6C9),
+        const Color(0xFFD7CCC8),
+        const Color(0xFFFFF3E0),
+      ];
+      products
+        ..clear()
+        ..addAll(list.asMap().entries.map((entry) {
+          final idx = entry.key;
+          final item = entry.value as Map<String, dynamic>;
+          return {
+            'id': item['id_produk'].toString(),
+            'name': item['nama_kue'] ?? '-',
+            'category': item['kategori'] ?? 'Kue',
+            'price': double.tryParse(item['harga'].toString())?.toInt() ?? 0,
+            'desc': item['deskripsi'] ?? '',
+            'status': item['status_ketersediaan'] ?? 'TERSEDIA',
+            'fotoUrl': item['foto_url'] ?? '',
+            'color': palette[idx % palette.length],
+          };
+        }));
+    }
+  }
+
+  Future<void> fetchIngredients() async {
+    final resBahan = await ApiService.get('/stok-bahan');
+    if (resBahan is Map &&
+        resBahan['status'] == true &&
+        resBahan['data'] is List) {
+      final list = resBahan['data'] as List;
+      ingredients
+        ..clear()
+        ..addAll(list.map((item) {
+          final m = item as Map<String, dynamic>;
+          return {
+            'id': m['id_bahan'].toString(),
+            'name': m['nama_bahan'] ?? '-',
+            'shortName': m['nama_bahan'] ?? '-',
+            'stock': double.tryParse(m['jumlah_stok'].toString()) ?? 0.0,
+            'unit': m['satuan'] ?? 'kg',
+            'minStock': 2.0,
+          };
+        }));
+    }
+  }
+
+  Future<void> fetchRecipes() async {
+    final resResep = await ApiService.get('/resep');
+    if (resResep is Map &&
+        resResep['status'] == true &&
+        resResep['data'] is List) {
+      final list = resResep['data'] as List;
+      final List<Map<String, dynamic>> loaded = [];
+      for (final item in list) {
+        final m = item as Map<String, dynamic>;
+        final idResep = m['id_resep']?.toString() ?? '';
+        List<Map<String, dynamic>> detailIngs = [];
+        if (idResep.isNotEmpty) {
+          try {
+            final resDetail = await ApiService.get('/resep/$idResep');
+            if (resDetail is Map &&
+                resDetail['status'] == true &&
+                resDetail['data'] is Map &&
+                resDetail['data']['bahan'] is List) {
+              detailIngs = (resDetail['data']['bahan'] as List).map((b) {
+                final bm = b as Map<String, dynamic>;
+                return {
+                  'ingredientId': bm['id_bahan'].toString(),
+                  'name': bm['nama_bahan'] ?? '-',
+                  'qty': double.tryParse(bm['takaran'].toString()) ?? 0.0,
+                  'unit': bm['satuan_takaran'] ?? 'g',
+                };
+              }).toList();
+            }
+          } catch (_) {}
+        }
+        loaded.add({
+          'id': idResep,
+          'id_produk': m['id_produk'],
+          'productName': m['nama_kue'] ?? m['nama_resep'] ?? '-',
+          'yieldInfo': m['langkah_pembuatan']?.toString().isNotEmpty == true
+              ? m['langkah_pembuatan'].toString()
+              : '1 Batch',
+          'ingredients': detailIngs,
+        });
+      }
+      recipes
+        ..clear()
+        ..addAll(loaded);
+    }
+  }
+
+  Future<void> fetchOrders() async {
+    final resPesanan = await ApiService.get('/pesanan');
+    if (resPesanan is Map &&
+        resPesanan['status'] == true &&
+        resPesanan['data'] is List) {
+      final list = resPesanan['data'] as List;
+      orders
+        ..clear()
+        ..addAll(list.map((item) {
+          final m = item as Map<String, dynamic>;
+          final backendStatus = m['status_pesanan']?.toString();
+          return {
+            'id': 'ORD-${m['id_pesanan']}',
+            'rawId': m['id_pesanan'],
+            'customerName': m['nama_customer'] ?? 'Customer',
+            'phone': m['no_telepon'] ?? '-',
+            'productName': 'Pesanan #${m['id_pesanan']}',
+            'qty': 1,
+            'totalPrice':
+                double.tryParse(m['total_transaksi'].toString())?.toInt() ?? 0,
+            'status': mapBackendStatusToUi(backendStatus),
+            'backendStatus': backendStatus ?? 'MENUNGGU_KONFIRMASI',
+            'paymentStatus': m['status_pembayaran'] ?? 'BELUM_LUNAS',
+            'paymentMethod': m['metode_pembayaran'] ?? 'TRANSFER',
+            'deliveryMethod': 'Ambil / Kirim',
+            'scheduleTime': m['tanggal_kebutuhan'] ?? '-',
+            'source': 'Online App',
+            'isProductionDeducted': backendStatus == 'DALAM_PRODUKSI' ||
+                backendStatus == 'SELESAI',
+            'isReceivedConfirmed': backendStatus == 'SELESAI',
+            'notes': m['catatan_pesanan'] ?? '',
+            'updatedAt': m['tanggal_pemesanan'] ?? '',
+          };
+        }));
+    }
+  }
+
+  Future<void> fetchCart() async {
+    final res = await ApiService.get('/keranjang');
+    if (res is Map && res['status'] == true && res['data'] is Map) {
+      final items = (res['data']['items'] as List?) ?? [];
+      final palette = [
+        const Color(0xFFF8BBD0),
+        const Color(0xFFFFE0B2),
+        const Color(0xFFC8E6C9),
+        const Color(0xFFD7CCC8),
+        const Color(0xFFFFF3E0),
+      ];
+      cart
+        ..clear()
+        ..addAll(items.asMap().entries.map((entry) {
+          final idx = entry.key;
+          final m = entry.value as Map<String, dynamic>;
+          final idProduk = m['id_produk'].toString();
+          final matched = products.cast<Map<String, dynamic>?>().firstWhere(
+                (p) => p?['id'] == idProduk,
+                orElse: () => null,
+              );
+          return {
+            'id_detail_keranjang': m['id_detail_keranjang'],
+            'id': idProduk,
+            'name': m['nama_kue'] ?? '-',
+            'price': double.tryParse(m['harga'].toString())?.toInt() ?? 0,
+            'qty': int.tryParse(m['jumlah'].toString()) ?? 1,
+            'subtotal': double.tryParse(m['subtotal'].toString())?.toInt() ?? 0,
+            'color': matched?['color'] ?? palette[idx % palette.length],
+          };
+        }));
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> addToCart(Map<String, dynamic> product,
+      {int jumlah = 1}) async {
+    try {
+      final idProduk = int.tryParse(product['id'].toString());
+      if (idProduk == null) {
+        return {'success': false, 'message': 'ID produk tidak valid.'};
+      }
+      final res = await ApiService.post('/keranjang', {
+        'id_produk': idProduk,
+        'jumlah': jumlah,
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchCart();
+        return {
+          'success': true,
+          'message': res['message'] ?? 'Produk ditambahkan ke keranjang'
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ??
+            'Gagal menambahkan ke keranjang'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> updateCartQty(
+      dynamic idDetailKeranjang, int jumlah) async {
+    if (jumlah <= 0) {
+      return removeCartItem(idDetailKeranjang);
+    }
+    try {
+      final res = await ApiService.put('/keranjang/$idDetailKeranjang', {
+        'jumlah': jumlah,
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchCart();
+        return {'success': true, 'message': res['message'] ?? 'Diperbarui'};
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal mengubah jumlah'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> removeCartItem(dynamic idDetailKeranjang) async {
+    try {
+      final res = await ApiService.delete('/keranjang/$idDetailKeranjang');
+      if (res is Map && res['status'] == true) {
+        await fetchCart();
+        return {'success': true, 'message': res['message'] ?? 'Item dihapus'};
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal menghapus item'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> checkoutCart({
+    required String tanggalKebutuhan,
+    String catatanPesanan = '',
+    String metodePembayaran = 'TRANSFER',
+  }) async {
+    try {
+      final res = await ApiService.post('/pesanan/checkout', {
+        'tanggal_kebutuhan': tanggalKebutuhan,
+        'catatan_pesanan': catatanPesanan,
+        'metode_pembayaran': metodePembayaran,
+      });
+      if (res is Map && res['status'] == true) {
+        cart.clear();
+        await fetchOrders();
+        notifyListeners();
+        return {
+          'success': true,
+          'data': res['data'],
+          'message': res['message'] ?? 'Pesanan berhasil dibuat',
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal checkout'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>?> fetchOrderDetail(dynamic rawId) async {
+    try {
+      final res = await ApiService.get('/pesanan/$rawId');
+      if (res is Map && res['status'] == true && res['data'] is Map) {
+        return Map<String, dynamic>.from(res['data'] as Map);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>> payOrder(
+    String orderId, {
+    String metodePembayaran = 'TRANSFER',
+    num? nominal,
+  }) async {
+    try {
+      final idx = orders.indexWhere((o) => o['id'] == orderId);
+      final rawId = idx != -1
+          ? orders[idx]['rawId']
+          : int.tryParse(orderId.replaceFirst('ORD-', ''));
+      if (rawId == null) {
+        return {'success': false, 'message': 'ID pesanan tidak ditemukan'};
+      }
+      final payload = <String, dynamic>{
+        'metode_pembayaran': metodePembayaran,
+      };
+      if (nominal != null) {
+        payload['nominal'] = nominal;
+      }
+      final res = await ApiService.post('/pesanan/$rawId/bayar', payload);
+      if (res is Map && res['status'] == true) {
+        await fetchOrders();
+        notifyListeners();
+        return {
+          'success': true,
+          'message': res['message'] ?? 'Pembayaran berhasil dicatat'
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Pembayaran gagal'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> addProduct({
+    required String namaKue,
+    required String kategori,
+    required double harga,
+    String deskripsi = '',
+    String? fotoUrl,
+  }) async {
+    try {
+      final res = await ApiService.post('/produk', {
+        'nama_kue': namaKue,
+        'kategori': kategori,
+        'harga': harga,
+        'deskripsi': deskripsi,
+        if (fotoUrl != null && fotoUrl.isNotEmpty) 'foto_url': fotoUrl,
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchProducts();
+        notifyListeners();
+        return {'success': true, 'message': res['message'] ?? 'Produk tersimpan'};
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal menambah produk'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> updateProduct(
+    String id, {
+    required String namaKue,
+    required String kategori,
+    required double harga,
+    String deskripsi = '',
+    String? fotoUrl,
+    String statusKetersediaan = 'TERSEDIA',
+  }) async {
+    try {
+      final res = await ApiService.put('/produk/$id', {
+        'nama_kue': namaKue,
+        'kategori': kategori,
+        'harga': harga,
+        'deskripsi': deskripsi,
+        'status_ketersediaan': statusKetersediaan,
+        if (fotoUrl != null && fotoUrl.isNotEmpty) 'foto_url': fotoUrl,
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchProducts();
+        notifyListeners();
+        return {'success': true, 'message': res['message'] ?? 'Produk diperbarui'};
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal mengubah produk'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteProduct(String id) async {
+    try {
+      final res = await ApiService.delete('/produk/$id');
+      if (res is Map && res['status'] == true) {
+        await fetchProducts();
+        notifyListeners();
+        return {
+          'success': true,
+          'message': res['message'] ?? 'Produk dinonaktifkan'
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal menghapus produk'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> addIngredient({
+    required String namaBahan,
+    required double jumlahStok,
+    required String satuan,
+  }) async {
+    try {
+      final res = await ApiService.post('/stok-bahan', {
+        'nama_bahan': namaBahan,
+        'jumlah_stok': jumlahStok,
+        'satuan': satuan,
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchIngredients();
+        notifyListeners();
+        return {
+          'success': true,
+          'message': res['message'] ?? 'Stok bahan ditambahkan'
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal menambah bahan'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> updateIngredient(
+    String id, {
+    required String namaBahan,
+    required double jumlahStok,
+    required String satuan,
+  }) async {
+    try {
+      final res = await ApiService.put('/stok-bahan/$id', {
+        'nama_bahan': namaBahan,
+        'jumlah_stok': jumlahStok,
+        'satuan': satuan,
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchIngredients();
+        notifyListeners();
+        return {
+          'success': true,
+          'message': res['message'] ?? 'Stok bahan diperbarui'
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal mengubah bahan'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteIngredient(String id) async {
+    try {
+      final res = await ApiService.delete('/stok-bahan/$id');
+      if (res is Map && res['status'] == true) {
+        await fetchIngredients();
+        notifyListeners();
+        return {'success': true, 'message': res['message'] ?? 'Bahan dihapus'};
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ?? 'Gagal menghapus bahan'
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<void> _syncIngredientStockToBackend(Map<String, dynamic> ing) async {
+    final idNum = int.tryParse(ing['id'].toString());
+    if (idNum == null) return;
+    try {
+      await ApiService.put('/stok-bahan/$idNum', {
+        'nama_bahan': ing['name'],
+        'jumlah_stok': ing['stock'],
+        'satuan': ing['unit'],
+      });
+    } catch (_) {}
+  }
 
   // Tahapan status pesanan berurutan sesuai revisi dosen poin 2
   static const List<String> orderStatuses = [
@@ -493,12 +1036,55 @@ class DummyDataStore extends ChangeNotifier {
         'ingredients': recipeIngredients,
       });
     }
+    // Sinkronkan resep ke CI4 (Khusus OWNER)
+    if ((ApiService.currentUser?['role'] ?? '').toString().toUpperCase() ==
+        'OWNER') {
+      final matchedProduct = products.cast<Map<String, dynamic>?>().firstWhere(
+            (p) =>
+                (p?['name'] ?? '').toString().toLowerCase() ==
+                productName.toLowerCase(),
+            orElse: () => null,
+          );
+      final idProduk = matchedProduct != null
+          ? int.tryParse(matchedProduct['id'].toString())
+          : null;
+      final bahanPayload = recipeIngredients
+          .map((e) {
+            final idBahan = int.tryParse(e['ingredientId'].toString());
+            if (idBahan == null) return null;
+            return {
+              'id_bahan': idBahan,
+              'takaran': (e['qty'] as num).toDouble(),
+              'satuan_takaran': e['unit'].toString(),
+            };
+          })
+          .whereType<Map<String, dynamic>>()
+          .toList();
+
+      final payload = <String, dynamic>{
+        'id_produk': ?idProduk,
+        'nama_resep': productName,
+        'langkah_pembuatan': yieldInfo,
+        'bahan': bahanPayload,
+      };
+      final idNum = id != null ? int.tryParse(id) : null;
+      if (idNum != null) {
+        ApiService.put('/resep/$idNum', payload).then((_) => fetchRecipes());
+      } else {
+        ApiService.post('/resep', payload).then((_) => fetchRecipes());
+      }
+    }
     notifyListeners();
   }
 
   void deleteRecipe(String id) {
-    // TODO: Integrasi API -> DELETE /api/recipes/{id}
     recipes.removeWhere((r) => r['id'] == id);
+    final idNum = int.tryParse(id);
+    if (idNum != null &&
+        (ApiService.currentUser?['role'] ?? '').toString().toUpperCase() ==
+            'OWNER') {
+      ApiService.delete('/resep/$idNum');
+    }
     notifyListeners();
   }
 
@@ -591,6 +1177,7 @@ class DummyDataStore extends ChangeNotifier {
       ingredients[ingIndex]['stock'] =
           ((ing['stock'] as num).toDouble() - neededInStockUnit)
               .clamp(0.0, double.infinity);
+      _syncIngredientStockToBackend(ingredients[ingIndex]);
 
       final labelName = ing['shortName'] ?? ing['name'];
       deductedSummary.add(
@@ -601,11 +1188,17 @@ class DummyDataStore extends ChangeNotifier {
     orders[orderIndex]['status'] = 'Dalam Produksi';
     orders[orderIndex]['isProductionDeducted'] = true;
     orders[orderIndex]['updatedAt'] = _nowLabel();
+    final rawId = orders[orderIndex]['rawId'];
+    if (rawId != null) {
+      ApiService.put('/pesanan/$rawId/status', {
+        'status_pesanan': 'DALAM_PRODUKSI',
+      });
+    }
     notifyListeners();
 
     return {
       'success': true,
-      'message': deductedSummary.join(' • '),
+      'message': deductedSummary.join(' â€¢ '),
     };
   }
 
@@ -630,6 +1223,19 @@ class DummyDataStore extends ChangeNotifier {
 
     ingredients[idx]['stock'] =
         (ing['stock'] as num).toDouble() + addedInStockUnit;
+    _syncIngredientStockToBackend(ingredients[idx]);
+
+    if (totalCost > 0) {
+      final now = DateTime.now();
+      final tgl =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      ApiService.post('/pengeluaran', {
+        'tanggal_pengeluaran': tgl,
+        'kategori': 'Pembelian Bahan Baku',
+        'keterangan': '${ing['name']} (${formatQuantity(addedInStockUnit, stockUnit)}) - $supplier',
+        'nominal': totalCost,
+      });
+    }
 
     purchaseHistory.insert(0, {
       'id': 'pur_${DateTime.now().millisecondsSinceEpoch}',
@@ -665,6 +1271,7 @@ class DummyDataStore extends ChangeNotifier {
 
     ingredients[idx]['stock'] =
         (currentStock - reducedInStockUnit).clamp(0.0, double.infinity);
+    _syncIngredientStockToBackend(ingredients[idx]);
 
     wasteHistory.insert(0, {
       'id': 'wst_${DateTime.now().millisecondsSinceEpoch}',
@@ -698,6 +1305,7 @@ class DummyDataStore extends ChangeNotifier {
 
       if (diff.abs() > 0.001) {
         ingredients[idx]['stock'] = physicalStock;
+        _syncIngredientStockToBackend(ingredients[idx]);
         opnameHistory.insert(0, {
           'id': 'opn_${DateTime.now().millisecondsSinceEpoch}_${ing['id']}',
           'ingredientName': ing['name'],
@@ -754,22 +1362,32 @@ class DummyDataStore extends ChangeNotifier {
   }
 
   void updateOrderStatus(String orderId, String newStatus) {
-    // TODO: Integrasi API -> PATCH /api/orders/{id}/status (CodeIgniter 4)
     final idx = orders.indexWhere((o) => o['id'] == orderId);
     if (idx != -1) {
       orders[idx]['status'] = newStatus;
       orders[idx]['updatedAt'] = _nowLabel();
+      final rawId = orders[idx]['rawId'];
+      if (rawId != null) {
+        ApiService.put('/pesanan/$rawId/status', {
+          'status_pesanan': mapUiStatusToBackend(newStatus),
+        });
+      }
       notifyListeners();
     }
   }
 
   void confirmOrderReceived(String orderId) {
-    // TODO: Integrasi API -> POST /api/orders/{id}/confirm-received (CodeIgniter 4)
     final idx = orders.indexWhere((o) => o['id'] == orderId);
     if (idx != -1) {
       orders[idx]['isReceivedConfirmed'] = true;
       orders[idx]['status'] = 'Selesai';
       orders[idx]['updatedAt'] = _nowLabel();
+      final rawId = orders[idx]['rawId'];
+      if (rawId != null) {
+        ApiService.put('/pesanan/$rawId/status', {
+          'status_pesanan': 'SELESAI',
+        });
+      }
       notifyListeners();
     }
   }

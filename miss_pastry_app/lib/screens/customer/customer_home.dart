@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../config/app_theme.dart';
+import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
 import '../../widgets/order_tracking_stepper.dart';
 import '../auth/login_screen.dart';
@@ -20,9 +21,6 @@ class _CustomerHomeState extends State<CustomerHome> {
   String _selectedDeliveryMethod = 'Dikirim Kurir';
   final TextEditingController _checkoutNotesController = TextEditingController();
 
-  // Keranjang belanja lokal (dummy state)
-  final List<Map<String, dynamic>> _cart = [];
-
   @override
   void initState() {
     super.initState();
@@ -40,61 +38,59 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (mounted) setState(() {});
   }
 
-  void _addToCart(Map<String, dynamic> product) {
-    final idx = _cart.indexWhere((c) => c['id'] == product['id']);
-    setState(() {
-      if (idx != -1) {
-        _cart[idx]['qty'] = (_cart[idx]['qty'] as int) + 1;
-      } else {
-        _cart.add({
-          'id': product['id'],
-          'name': product['name'],
-          'price': product['price'],
-          'color': product['color'],
-          'qty': 1,
-        });
-      }
-    });
+  Future<void> _addToCart(Map<String, dynamic> product) async {
+    final res = await _store.addToCart(product, jumlah: 1);
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${product['name']} ditambahkan ke keranjang'),
-        backgroundColor: AppColors.primary,
+        content: Text(
+          res['success'] == true
+              ? '${product['name']} ditambahkan ke keranjang'
+              : (res['message'] ?? 'Gagal menambahkan ke keranjang'),
+        ),
+        backgroundColor:
+            res['success'] == true ? AppColors.primary : Colors.red,
         duration: const Duration(seconds: 2),
       ),
     );
   }
 
-  void _checkoutCart() {
-    if (_cart.isEmpty) return;
+  Future<void> _checkoutCart() async {
+    if (_store.cart.isEmpty) return;
 
-    // TODO: Integrasi API -> POST /api/orders (CodeIgniter 4)
-    for (final item in _cart) {
-      _store.addManualOrCustomerOrder(
-        customerName: 'Clara Wijaya',
-        phone: '0811-2233-4455',
-        productName: item['name'] as String,
-        qty: item['qty'] as int,
-        unitPrice: item['price'] as int,
-        deliveryMethod: _selectedDeliveryMethod,
-        initialStatus: 'Menunggu Konfirmasi',
-        source: 'Online App',
-        notes: _checkoutNotesController.text.trim(),
+    final besok = DateTime.now().add(const Duration(days: 1));
+    final tglKebutuhan =
+        '${besok.year}-${besok.month.toString().padLeft(2, '0')}-${besok.day.toString().padLeft(2, '0')}';
+
+    final res = await _store.checkoutCart(
+      tanggalKebutuhan: tglKebutuhan,
+      catatanPesanan: _checkoutNotesController.text.trim().isEmpty
+          ? _selectedDeliveryMethod
+          : '$_selectedDeliveryMethod - ${_checkoutNotesController.text.trim()}',
+      metodePembayaran: 'TRANSFER',
+    );
+
+    if (!mounted) return;
+    if (res['success'] == true) {
+      setState(() {
+        _checkoutNotesController.clear();
+        _selectedIndex = 2;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Pesanan berhasil dibuat! Pantau statusnya di halaman Pelacakan.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message'] ?? 'Gagal membuat pesanan.'),
+          backgroundColor: Colors.red,
+        ),
       );
     }
-
-    setState(() {
-      _cart.clear();
-      _checkoutNotesController.clear();
-      _selectedIndex = 2; // Pindah ke tab Pesanan / Pelacakan
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-            'Pesanan berhasil dibuat! Pantau statusnya di halaman Pelacakan.'),
-        backgroundColor: Colors.green,
-      ),
-    );
   }
 
   // ==========================================================
@@ -194,6 +190,45 @@ class _CustomerHomeState extends State<CustomerHome> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (status == 'Menunggu Konfirmasi' ||
+                    order['paymentStatus'] == 'BELUM_LUNAS') ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24)),
+                      ),
+                      onPressed: () async {
+                        final res = await _store.payOrder(
+                          order['id'] as String,
+                          metodePembayaran: 'TRANSFER',
+                          nominal: order['totalPrice'] as int,
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(res['message'] ?? 'Pembayaran diproses'),
+                            backgroundColor: res['success'] == true
+                                ? Colors.green
+                                : Colors.red,
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.payment, color: Colors.white),
+                      label: const Text(
+                        'Bayar Sekarang',
+                        style: TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (canConfirmReceived)
                   SizedBox(
                     width: double.infinity,
@@ -417,8 +452,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       _buildProfileTab(),
     ];
 
-    final cartTotalQty =
-        _cart.fold<int>(0, (sum, item) => sum + (item['qty'] as int));
+    final cartTotalQty = _store.cartTotalQty;
 
     return Theme(
       data: Theme.of(context).copyWith(
@@ -473,7 +507,9 @@ class _CustomerHomeState extends State<CustomerHome> {
             ),
             IconButton(
               icon: const Icon(Icons.logout, color: AppColors.textBrown),
-              onPressed: () {
+              onPressed: () async {
+                await ApiService.logout();
+                if (!context.mounted) return;
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(builder: (context) => const LoginScreen()),
@@ -741,12 +777,9 @@ class _CustomerHomeState extends State<CustomerHome> {
   // TAB 1: KERANJANG BELANJA & CHECKOUT
   // ==========================================================
   Widget _buildCartTab() {
-    final total = _cart.fold<int>(
-      0,
-      (sum, item) => sum + ((item['price'] as int) * (item['qty'] as int)),
-    );
+    final total = _store.cartTotal;
 
-    if (_cart.isEmpty) {
+    if (_store.cart.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -797,9 +830,9 @@ class _CustomerHomeState extends State<CustomerHome> {
           ListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: _cart.length,
+            itemCount: _store.cart.length,
             itemBuilder: (context, index) {
-              final item = _cart[index];
+              final item = _store.cart[index];
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
@@ -839,13 +872,10 @@ class _CustomerHomeState extends State<CustomerHome> {
                     IconButton(
                       icon: const Icon(Icons.remove_circle_outline, size: 20),
                       onPressed: () {
-                        setState(() {
-                          if ((item['qty'] as int) > 1) {
-                            item['qty'] = (item['qty'] as int) - 1;
-                          } else {
-                            _cart.removeAt(index);
-                          }
-                        });
+                        _store.updateCartQty(
+                          item['id_detail_keranjang'],
+                          (item['qty'] as int) - 1,
+                        );
                       },
                     ),
                     Text('${item['qty']}',
@@ -854,9 +884,10 @@ class _CustomerHomeState extends State<CustomerHome> {
                       icon: const Icon(Icons.add_circle_outline,
                           size: 20, color: AppColors.primary),
                       onPressed: () {
-                        setState(() {
-                          item['qty'] = (item['qty'] as int) + 1;
-                        });
+                        _store.updateCartQty(
+                          item['id_detail_keranjang'],
+                          (item['qty'] as int) + 1,
+                        );
                       },
                     ),
                   ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../config/app_theme.dart';
+import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
 import '../auth/login_screen.dart';
 import '../shared/stock_opname_screen.dart';
@@ -373,7 +374,9 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
           actions: [
             IconButton(
               icon: const Icon(Icons.logout, color: AppColors.textBrown),
-              onPressed: () {
+              onPressed: () async {
+                await ApiService.logout();
+                if (!context.mounted) return;
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(builder: (context) => const LoginScreen()),

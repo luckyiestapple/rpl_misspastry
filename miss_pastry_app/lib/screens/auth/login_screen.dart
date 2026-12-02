@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../config/app_theme.dart';
+import '../../services/api_service.dart';
+import '../../services/dummy_data_store.dart';
 import '../anak_owner/anak_owner_dashboard.dart';
 import '../customer/customer_home.dart';
 import '../owner/owner_dashboard.dart';
@@ -16,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -24,30 +27,57 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleLogin() {
+  Future<void> _handleLogin() async {
     final String email = _emailController.text.trim();
     final String password = _passwordController.text.trim();
 
-    // TODO: Integrasi API -> POST /api/auth/login (CodeIgniter 4 + JWT/Session)
-    if (email == 'owner@gmail.com' && password == 'Owner123!') {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => const OwnerDashboard()),
-      );
-    } else if (email == 'anak@gmail.com' && password == 'Anak123!') {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => const AnakOwnerDashboard()),
-      );
-    } else if (email == 'customer@gmail.com' && password == 'Cust123!') {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => const CustomerHome()),
-      );
-    } else {
+    if (email.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Email atau Password salah!'),
+          content: Text('Email dan kata sandi wajib diisi.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    final result = await ApiService.login(email, password);
+
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      // Tarik data produk, bahan, resep, & pesanan asli dari CI4
+      await DummyDataStore.instance.syncFromBackend();
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      final user = result['user'] as Map<String, dynamic>;
+      final String role = (user['role'] ?? '').toString().toUpperCase();
+
+      if (role == 'OWNER') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const OwnerDashboard()),
+        );
+      } else if (role == 'ANAK_OWNER') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const AnakOwnerDashboard()),
+        );
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const CustomerHome()),
+        );
+      }
+    } else {
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result['message'] ?? 'Login gagal!'),
           backgroundColor: Colors.red,
         ),
       );
@@ -119,7 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
-                      labelText: 'Email / No WhatsApp',
+                      labelText: 'Email / Username',
                       filled: true,
                       fillColor: Colors.white,
                       border: OutlineInputBorder(
@@ -156,47 +186,38 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                                'Gunakan tombol Demo Cepat di bawah untuk pengujian.'),
-                          ),
-                        );
-                      },
-                      child: const Text(
-                        'Lupa Sandi?',
-                        style: TextStyle(color: AppColors.secondary),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 24),
                   SizedBox(
                     width: double.infinity,
                     height: 55,
                     child: ElevatedButton(
-                      onPressed: _handleLogin,
+                      onPressed: _isLoading ? null : _handleLogin,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(30),
                         ),
                       ),
-                      child: const Text(
-                        'Masuk',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
+                      child: _isLoading
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2.5,
+                              ),
+                            )
+                          : const Text(
+                              'Masuk',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
                     ),
                   ),
                   const SizedBox(height: 20),
-                  // Shortcut Demo Akun Dummy untuk presentasi / pengujian 3 aktor
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
@@ -208,7 +229,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Akun Demo Dummy (Ketuk untuk isi otomatis):',
+                          'Akun Database CI4 (Ketuk untuk isi otomatis):',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -225,14 +246,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                   style: TextStyle(fontSize: 11)),
                               backgroundColor: AppColors.softAmber,
                               onPressed: () => _fillDemoAccount(
-                                  'owner@gmail.com', 'Owner123!'),
+                                  'owner@misspastry.test', 'Owner123!'),
                             ),
                             ActionChip(
                               label: const Text('Anak Owner',
                                   style: TextStyle(fontSize: 11)),
                               backgroundColor: AppColors.softGreen,
                               onPressed: () => _fillDemoAccount(
-                                  'anak@gmail.com', 'Anak123!'),
+                                  'anak1@misspastry.test', 'Anak1234!'),
                             ),
                             ActionChip(
                               label: const Text('Customer',
@@ -240,31 +261,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               backgroundColor:
                                   AppColors.accent.withValues(alpha: 0.4),
                               onPressed: () => _fillDemoAccount(
-                                  'customer@gmail.com', 'Cust123!'),
+                                  'cust1@misspastry.test', 'Cust1234!'),
                             ),
                           ],
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text('Belum punya akun? '),
-                      GestureDetector(
-                        onTap: () {
-                          // TODO: Integrasi API -> Halaman Register Customer
-                        },
-                        child: const Text(
-                          'Daftar',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
