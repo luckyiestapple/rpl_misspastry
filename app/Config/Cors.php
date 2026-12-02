@@ -10,7 +10,7 @@ class Cors extends BaseConfig
         'allowedOrigins'         => ['*'],
         'allowedOriginsPatterns' => [],
         'supportsCredentials'    => false,
-        'allowedHeaders'         => ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
+        'allowedHeaders'         => ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'ngrok-skip-browser-warning'],
         'exposedHeaders'         => [],
         'allowedMethods'         => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         'maxAge'                 => 7200,
