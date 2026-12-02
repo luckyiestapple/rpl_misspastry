@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Nov 25, 2026 at 04:19 PM
+-- Generation Time: Dec 02, 2026 at 05:59 PM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -122,6 +122,23 @@ CREATE TABLE `keranjang` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `komplain`
+--
+
+CREATE TABLE `komplain` (
+  `id_komplain` int(10) UNSIGNED NOT NULL,
+  `id_pesanan` int(10) UNSIGNED NOT NULL,
+  `id_customer` int(10) UNSIGNED NOT NULL,
+  `deskripsi_komplain` text NOT NULL,
+  `bukti_foto_url` varchar(255) DEFAULT NULL,
+  `status_komplain` enum('Menunggu','Diproses','Selesai','Ditolak') NOT NULL DEFAULT 'Menunggu',
+  `tanggapan_admin` text DEFAULT NULL,
+  `tanggal_komplain` datetime NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `log_status_pesanan`
 --
 
@@ -156,6 +173,21 @@ CREATE TABLE `migrations` (
 
 INSERT INTO `migrations` (`id`, `version`, `class`, `group`, `namespace`, `time`, `batch`) VALUES
 (1, '2026-11-25-000001', 'App\\Database\\Migrations\\BuatSemuaTabel', 'default', 'App', 1795619203, 1);
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `pemakaian_bahan_produksi`
+--
+
+CREATE TABLE `pemakaian_bahan_produksi` (
+  `id_pemakaian` int(10) UNSIGNED NOT NULL,
+  `id_produksi` int(10) UNSIGNED NOT NULL,
+  `id_bahan` int(10) UNSIGNED NOT NULL,
+  `jumlah_digunakan` decimal(10,2) NOT NULL,
+  `satuan` varchar(50) NOT NULL,
+  `catatan` text DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
 
@@ -226,8 +258,11 @@ INSERT INTO `pengguna` (`id_pengguna`, `nama`, `username_email`, `password_hash`
 CREATE TABLE `pesanan` (
   `id_pesanan` int(10) UNSIGNED NOT NULL,
   `id_customer` int(10) UNSIGNED NOT NULL,
+  `sumber_pesanan` varchar(50) NOT NULL DEFAULT 'Website',
   `tanggal_pemesanan` datetime NOT NULL,
   `tanggal_kebutuhan` date NOT NULL,
+  `nama_kurir` varchar(100) DEFAULT NULL,
+  `tanggal_diterima` datetime DEFAULT NULL,
   `catatan_pesanan` text DEFAULT NULL,
   `total_transaksi` decimal(12,2) NOT NULL,
   `status_pesanan` enum('MENUNGGU_KONFIRMASI','DIBAYAR','SIAP_DIPRODUKSI','DALAM_PRODUKSI','SELESAI') NOT NULL DEFAULT 'MENUNGGU_KONFIRMASI'
@@ -288,6 +323,8 @@ CREATE TABLE `resep` (
   `id_resep` int(10) UNSIGNED NOT NULL,
   `id_produk` int(10) UNSIGNED DEFAULT NULL,
   `nama_resep` varchar(100) NOT NULL,
+  `hasil_jadi` decimal(10,2) NOT NULL DEFAULT 1.00,
+  `satuan_hasil` varchar(50) NOT NULL DEFAULT 'Pcs',
   `langkah_pembuatan` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -295,8 +332,27 @@ CREATE TABLE `resep` (
 -- Dumping data for table `resep`
 --
 
-INSERT INTO `resep` (`id_resep`, `id_produk`, `nama_resep`, `langkah_pembuatan`) VALUES
-(1, 1, 'Resep Brownies Coklat', 'Lelehkan coklat, campur adonan, panggang.');
+INSERT INTO `resep` (`id_resep`, `id_produk`, `nama_resep`, `hasil_jadi`, `satuan_hasil`, `langkah_pembuatan`) VALUES
+(1, 1, 'Resep Brownies Coklat', 1.00, 'Pcs', 'Lelehkan coklat, campur adonan, panggang.');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `riwayat_stok`
+--
+
+CREATE TABLE `riwayat_stok` (
+  `id_riwayat_stok` int(10) UNSIGNED NOT NULL,
+  `id_bahan` int(10) UNSIGNED NOT NULL,
+  `id_pengeluaran` int(10) UNSIGNED DEFAULT NULL,
+  `dicatat_oleh` int(10) UNSIGNED NOT NULL,
+  `jenis_mutasi` enum('Masuk','Keluar','Penyesuaian') NOT NULL,
+  `jumlah_perubahan` decimal(10,2) NOT NULL,
+  `stok_sebelum` decimal(10,2) NOT NULL,
+  `stok_sesudah` decimal(10,2) NOT NULL,
+  `keterangan` text DEFAULT NULL,
+  `waktu_mutasi` datetime NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
 
@@ -370,6 +426,14 @@ ALTER TABLE `keranjang`
   ADD UNIQUE KEY `id_customer` (`id_customer`);
 
 --
+-- Indexes for table `komplain`
+--
+ALTER TABLE `komplain`
+  ADD PRIMARY KEY (`id_komplain`),
+  ADD KEY `fk_komplain_pesanan` (`id_pesanan`),
+  ADD KEY `fk_komplain_customer` (`id_customer`);
+
+--
 -- Indexes for table `log_status_pesanan`
 --
 ALTER TABLE `log_status_pesanan`
@@ -382,6 +446,14 @@ ALTER TABLE `log_status_pesanan`
 --
 ALTER TABLE `migrations`
   ADD PRIMARY KEY (`id`);
+
+--
+-- Indexes for table `pemakaian_bahan_produksi`
+--
+ALTER TABLE `pemakaian_bahan_produksi`
+  ADD PRIMARY KEY (`id_pemakaian`),
+  ADD KEY `fk_pbp_produksi` (`id_produksi`),
+  ADD KEY `fk_pbp_bahan` (`id_bahan`);
 
 --
 -- Indexes for table `pembayaran`
@@ -434,6 +506,15 @@ ALTER TABLE `resep`
   ADD UNIQUE KEY `id_produk` (`id_produk`);
 
 --
+-- Indexes for table `riwayat_stok`
+--
+ALTER TABLE `riwayat_stok`
+  ADD PRIMARY KEY (`id_riwayat_stok`),
+  ADD KEY `fk_rs_bahan` (`id_bahan`),
+  ADD KEY `fk_rs_pengeluaran` (`id_pengeluaran`),
+  ADD KEY `fk_rs_pengguna` (`dicatat_oleh`);
+
+--
 -- Indexes for table `stok_bahan`
 --
 ALTER TABLE `stok_bahan`
@@ -480,6 +561,12 @@ ALTER TABLE `keranjang`
   MODIFY `id_keranjang` int(10) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `komplain`
+--
+ALTER TABLE `komplain`
+  MODIFY `id_komplain` int(10) UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `log_status_pesanan`
 --
 ALTER TABLE `log_status_pesanan`
@@ -490,6 +577,12 @@ ALTER TABLE `log_status_pesanan`
 --
 ALTER TABLE `migrations`
   MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+
+--
+-- AUTO_INCREMENT for table `pemakaian_bahan_produksi`
+--
+ALTER TABLE `pemakaian_bahan_produksi`
+  MODIFY `id_pemakaian` int(10) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `pembayaran`
@@ -532,6 +625,12 @@ ALTER TABLE `produksi`
 --
 ALTER TABLE `resep`
   MODIFY `id_resep` int(10) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+
+--
+-- AUTO_INCREMENT for table `riwayat_stok`
+--
+ALTER TABLE `riwayat_stok`
+  MODIFY `id_riwayat_stok` int(10) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `stok_bahan`
@@ -583,11 +682,25 @@ ALTER TABLE `keranjang`
   ADD CONSTRAINT `keranjang_id_customer_foreign` FOREIGN KEY (`id_customer`) REFERENCES `customer` (`id_customer`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 --
+-- Constraints for table `komplain`
+--
+ALTER TABLE `komplain`
+  ADD CONSTRAINT `fk_komplain_customer` FOREIGN KEY (`id_customer`) REFERENCES `customer` (`id_customer`) ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_komplain_pesanan` FOREIGN KEY (`id_pesanan`) REFERENCES `pesanan` (`id_pesanan`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+--
 -- Constraints for table `log_status_pesanan`
 --
 ALTER TABLE `log_status_pesanan`
   ADD CONSTRAINT `log_status_pesanan_diubah_oleh_foreign` FOREIGN KEY (`diubah_oleh`) REFERENCES `pengguna` (`id_pengguna`) ON UPDATE CASCADE,
   ADD CONSTRAINT `log_status_pesanan_id_pesanan_foreign` FOREIGN KEY (`id_pesanan`) REFERENCES `pesanan` (`id_pesanan`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+--
+-- Constraints for table `pemakaian_bahan_produksi`
+--
+ALTER TABLE `pemakaian_bahan_produksi`
+  ADD CONSTRAINT `fk_pbp_bahan` FOREIGN KEY (`id_bahan`) REFERENCES `stok_bahan` (`id_bahan`) ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_pbp_produksi` FOREIGN KEY (`id_produksi`) REFERENCES `produksi` (`id_produksi`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 --
 -- Constraints for table `pembayaran`
@@ -619,6 +732,14 @@ ALTER TABLE `produksi`
 --
 ALTER TABLE `resep`
   ADD CONSTRAINT `resep_id_produk_foreign` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id_produk`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+--
+-- Constraints for table `riwayat_stok`
+--
+ALTER TABLE `riwayat_stok`
+  ADD CONSTRAINT `fk_rs_bahan` FOREIGN KEY (`id_bahan`) REFERENCES `stok_bahan` (`id_bahan`) ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_rs_pengeluaran` FOREIGN KEY (`id_pengeluaran`) REFERENCES `pengeluaran` (`id_pengeluaran`) ON DELETE SET NULL ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_rs_pengguna` FOREIGN KEY (`dicatat_oleh`) REFERENCES `pengguna` (`id_pengguna`) ON UPDATE CASCADE;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
