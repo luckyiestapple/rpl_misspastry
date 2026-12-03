@@ -4,7 +4,7 @@ namespace App\Controllers\Api;
 
 class PengeluaranController extends BaseApiController
 {
-    private function bolehAksesKeuangan(): bool
+    private function bolehLihatKeuangan(): bool
     {
         $user = $this->pengguna();
         if ($user['role'] === 'OWNER') {
@@ -13,47 +13,71 @@ class PengeluaranController extends BaseApiController
         return $user['role'] === 'ANAK_OWNER' && (int) ($user['izin_akses_keuangan'] ?? 0) === 1;
     }
 
-    /** GET /api/pengeluaran */
+    private function bolehKelolaPengeluaran(): bool
+    {
+        return $this->pengguna()['role'] === 'OWNER';
+    }
+
+    /**
+     * GET /api/pengeluaran?tanggal=YYYY-MM-DD atau ?bulan=YYYY-MM
+     * Menampilkan laporan pemasukan, pengeluaran, dan estimasi keuntungan (FR-47 s.d. FR-52).
+     */
     public function index()
     {
-        if (! $this->bolehAksesKeuangan()) {
+        if (! $this->bolehLihatKeuangan()) {
             return $this->gagal('Anda tidak memiliki izin akses keuangan.', 403);
         }
 
+        $tanggal = $this->request->getGet('tanggal'); // opsional: YYYY-MM-DD
+        $bulan   = $this->request->getGet('bulan');   // opsional: YYYY-MM
+
         $db = db_connect();
-        $list = $db->table('pengeluaran pg')
+
+        $pgBuilder = $db->table('pengeluaran pg')
             ->select('pg.*, u.nama AS dicatat_oleh_nama')
             ->join('pengguna u', 'u.id_pengguna = pg.dicatat_oleh')
-            ->orderBy('pg.tanggal_pengeluaran', 'DESC')
-            ->get()
-            ->getResultArray();
+            ->orderBy('pg.tanggal_pengeluaran', 'DESC');
 
-        $totalPengeluaran = array_sum(array_column($list, 'nominal'));
+        $pbBuilder = $db->table('pembayaran pb')
+            ->select('pb.*, p.sumber_pesanan, p.tanggal_kebutuhan')
+            ->join('pesanan p', 'p.id_pesanan = pb.id_pesanan', 'left')
+            ->where('pb.status_pembayaran', 'LUNAS')
+            ->orderBy('pb.tanggal_pembayaran', 'DESC');
 
-        // Hitung juga total pemasukan dari pembayaran LUNAS untuk ringkasan keuangan
-        $pemasukan = $db->table('pembayaran')
-            ->selectSum('nominal')
-            ->where('status_pembayaran', 'LUNAS')
-            ->get()
-            ->getRowArray();
+        if (! empty($tanggal)) {
+            $pgBuilder->where('pg.tanggal_pengeluaran', $tanggal);
+            $pbBuilder->where('DATE(pb.tanggal_pembayaran)', $tanggal);
+        } elseif (! empty($bulan)) {
+            $pgBuilder->like('pg.tanggal_pengeluaran', $bulan, 'after');
+            $pbBuilder->like('pb.tanggal_pembayaran', $bulan, 'after');
+        }
 
-        $totalPemasukan = (float) ($pemasukan['nominal'] ?? 0);
+        $listPengeluaran  = $pgBuilder->get()->getResultArray();
+        $listPemasukan    = $pbBuilder->get()->getResultArray();
+        $totalPengeluaran = array_sum(array_map(static fn ($r) => (float) $r['nominal'], $listPengeluaran));
+        $totalPemasukan   = array_sum(array_map(static fn ($r) => (float) $r['nominal'], $listPemasukan));
 
         return $this->ok([
-            'ringkasan' => [
-                'total_pemasukan'   => $totalPemasukan,
-                'total_pengeluaran' => $totalPengeluaran,
-                'laba_bersih'       => $totalPemasukan - $totalPengeluaran,
+            'periode' => [
+                'tanggal' => $tanggal ?: null,
+                'bulan'   => $bulan ?: null,
             ],
-            'items' => $list,
+            'ringkasan' => [
+                'total_pemasukan'     => $totalPemasukan,
+                'total_pengeluaran'   => $totalPengeluaran,
+                'estimasi_keuntungan' => $totalPemasukan - $totalPengeluaran,
+                'laba_bersih'         => $totalPemasukan - $totalPengeluaran,
+            ],
+            'items'     => $listPengeluaran,
+            'pemasukan' => $listPemasukan,
         ]);
     }
 
-    /** POST /api/pengeluaran */
+    /** POST /api/pengeluaran (Khusus OWNER, FR-46, Subbab 6.1) */
     public function create()
     {
-        if (! $this->bolehAksesKeuangan()) {
-            return $this->gagal('Anda tidak memiliki izin akses keuangan.', 403);
+        if (! $this->bolehKelolaPengeluaran()) {
+            return $this->gagal('Hanya Owner yang dapat mencatat pengeluaran.', 403);
         }
 
         $data = $this->input();
@@ -76,17 +100,17 @@ class PengeluaranController extends BaseApiController
             'nominal'             => $data['nominal'],
         ]);
 
-        $id = (int) $db->insertID();
+        $id   = (int) $db->insertID();
         $baru = $db->table('pengeluaran')->where('id_pengeluaran', $id)->get()->getRowArray();
 
         return $this->ok($baru, 'Pengeluaran berhasil dicatat', 201);
     }
 
-    /** PUT /api/pengeluaran/{id} */
+    /** PUT /api/pengeluaran/{id} (Khusus OWNER) */
     public function update($id = null)
     {
-        if (! $this->bolehAksesKeuangan()) {
-            return $this->gagal('Anda tidak memiliki izin akses keuangan.', 403);
+        if (! $this->bolehKelolaPengeluaran()) {
+            return $this->gagal('Hanya Owner yang dapat mengubah pengeluaran.', 403);
         }
 
         $db = db_connect();
@@ -115,11 +139,11 @@ class PengeluaranController extends BaseApiController
         return $this->ok(null, 'Data pengeluaran berhasil diperbarui');
     }
 
-    /** DELETE /api/pengeluaran/{id} */
+    /** DELETE /api/pengeluaran/{id} (Khusus OWNER) */
     public function delete($id = null)
     {
-        if (! $this->bolehAksesKeuangan()) {
-            return $this->gagal('Anda tidak memiliki izin akses keuangan.', 403);
+        if (! $this->bolehKelolaPengeluaran()) {
+            return $this->gagal('Hanya Owner yang dapat menghapus pengeluaran.', 403);
         }
 
         $db = db_connect();

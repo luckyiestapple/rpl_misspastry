@@ -55,7 +55,7 @@ class _PembelianBahanScreenState extends State<PembelianBahanScreen> {
     return [baseUnit];
   }
 
-  void _submitPurchase() {
+  Future<void> _submitPurchase() async {
     final qty = double.tryParse(_qtyController.text.trim()) ?? 0.0;
     final cost = int.tryParse(_costController.text.trim()) ?? 0;
     if (qty <= 0) {
@@ -68,8 +68,7 @@ class _PembelianBahanScreenState extends State<PembelianBahanScreen> {
       return;
     }
 
-    // TODO: Integrasi API -> POST /api/purchases (CodeIgniter 4)
-    final msg = _store.recordPurchase(
+    final res = await _store.recordPurchase(
       ingredientId: _selectedIngredientId,
       qty: qty,
       inputUnit: _inputUnit,
@@ -78,12 +77,16 @@ class _PembelianBahanScreenState extends State<PembelianBahanScreen> {
       notes: _notesController.text.trim(),
     );
 
+    if (!mounted) return;
     _qtyController.clear();
     _costController.clear();
     _notesController.clear();
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: Colors.green),
+      SnackBar(
+        content: Text(res['message'] ?? 'Pembelian diproses'),
+        backgroundColor: res['success'] == true ? Colors.green : Colors.red,
+      ),
     );
   }
 
@@ -307,54 +310,67 @@ class _PembelianBahanScreenState extends State<PembelianBahanScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _store.purchaseHistory.length,
-              itemBuilder: (context, index) {
-                final pur = _store.purchaseHistory[index];
-                final qtyStr = _store.formatQuantity(
-                  (pur['qty'] as num).toDouble(),
-                  pur['unit'] as String,
-                );
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              pur['ingredientName'] as String,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                            ),
-                            Text(
-                              '${pur['supplier']} • ${pur['date']}',
-                              style: const TextStyle(
-                                  fontSize: 11, color: Colors.grey),
-                            ),
-                            if ((pur['notes'] as String).isNotEmpty)
-                              Text(
-                                pur['notes'] as String,
-                                style: const TextStyle(
-                                    fontSize: 11, color: AppColors.textBrown),
-                              ),
-                          ],
-                        ),
+            Builder(
+              builder: (context) {
+                final purList = _store.stockHistory
+                    .where((h) => h['jenis_mutasi'] == 'Masuk')
+                    .toList();
+                if (purList.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('Belum ada riwayat pembelian.',
+                        style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  );
+                }
+                return ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: purList.length,
+                  itemBuilder: (context, index) {
+                    final pur = purList[index];
+                    final qty = double.tryParse(
+                            pur['jumlah_perubahan'].toString()) ??
+                        0.0;
+                    final qtyStr = _store.formatQuantity(
+                        qty, (pur['satuan'] ?? 'kg').toString());
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  (pur['nama_bahan'] ?? '-').toString(),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                Text(
+                                  '${pur['dicatat_oleh_nama'] ?? '-'} • ${pur['waktu_mutasi'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.grey),
+                                ),
+                                if ((pur['keterangan'] ?? '')
+                                    .toString()
+                                    .isNotEmpty)
+                                  Text(
+                                    pur['keterangan'].toString(),
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.textBrown),
+                                  ),
+                              ],
+                            ),
+                          ),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 4),
@@ -371,19 +387,10 @@ class _PembelianBahanScreenState extends State<PembelianBahanScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _store.formatRupiah(pur['totalCost'] as int),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textBrown,
-                            ),
-                          ),
                         ],
                       ),
-                    ],
-                  ),
+                    );
+                  },
                 );
               },
             ),

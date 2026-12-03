@@ -19,6 +19,7 @@ class _CustomerHomeState extends State<CustomerHome> {
   String _selectedCategory = 'Semua';
   String _searchQuery = '';
   String _selectedDeliveryMethod = 'Dikirim Kurir';
+  DateTime _selectedNeedDate = DateTime.now().add(const Duration(days: 1));
   final TextEditingController _checkoutNotesController = TextEditingController();
 
   @override
@@ -58,9 +59,8 @@ class _CustomerHomeState extends State<CustomerHome> {
   Future<void> _checkoutCart() async {
     if (_store.cart.isEmpty) return;
 
-    final besok = DateTime.now().add(const Duration(days: 1));
     final tglKebutuhan =
-        '${besok.year}-${besok.month.toString().padLeft(2, '0')}-${besok.day.toString().padLeft(2, '0')}';
+        '${_selectedNeedDate.year}-${_selectedNeedDate.month.toString().padLeft(2, '0')}-${_selectedNeedDate.day.toString().padLeft(2, '0')}';
 
     final res = await _store.checkoutCart(
       tanggalKebutuhan: tglKebutuhan,
@@ -106,8 +106,9 @@ class _CustomerHomeState extends State<CustomerHome> {
       ),
       builder: (ctx) {
         final status = order['status'] as String;
-        final canConfirmReceived = (status == 'Siap Diambil/Dikirim' ||
-                status == 'Selesai') &&
+        final canMarkCourier = status == 'Pesanan Siap';
+        final canConfirmReceived = (status == 'Dalam Pengiriman' ||
+                status == 'Pesanan Siap') &&
             order['isReceivedConfirmed'] != true;
 
         return Padding(
@@ -190,38 +191,66 @@ class _CustomerHomeState extends State<CustomerHome> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (status == 'Menunggu Konfirmasi' ||
-                    order['paymentStatus'] == 'BELUM_LUNAS') ...[
+                if (order['namaKurir'] != null &&
+                    order['namaKurir'].toString().isNotEmpty) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.softGreen,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Kurir: ${order['namaKurir']}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, color: Colors.green),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (order['paymentStatus'] == 'BELUM_LUNAS') ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.softAmber,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      'Status Pembayaran: Belum Lunas (Menunggu konfirmasi manual oleh Owner/Kasir).',
+                      style: TextStyle(fontSize: 12, color: Colors.orange),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (canMarkCourier) ...[
                   SizedBox(
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
+                        backgroundColor: Colors.blue,
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(24)),
                       ),
                       onPressed: () async {
-                        final res = await _store.payOrder(
-                          order['id'] as String,
-                          metodePembayaran: 'TRANSFER',
-                          nominal: order['totalPrice'] as int,
-                        );
+                        final res = await _store
+                            .markCourierOrdered(order['id'] as String);
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
                         if (!mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text(res['message'] ?? 'Pembayaran diproses'),
+                            content: Text(res['message'] ?? 'Status diperbarui'),
                             backgroundColor: res['success'] == true
-                                ? Colors.green
+                                ? Colors.blue
                                 : Colors.red,
                           ),
                         );
                       },
-                      icon: const Icon(Icons.payment, color: Colors.white),
+                      icon: const Icon(Icons.local_taxi, color: Colors.white),
                       label: const Text(
-                        'Bayar Sekarang',
+                        'Kurir Sudah Dipesan',
                         style: TextStyle(
                             color: Colors.white, fontWeight: FontWeight.bold),
                       ),
@@ -239,15 +268,19 @@ class _CustomerHomeState extends State<CustomerHome> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(24)),
                       ),
-                      onPressed: () {
-                        // TODO: Integrasi API -> POST /api/orders/{id}/confirm-received
-                        _store.confirmOrderReceived(order['id'] as String);
+                      onPressed: () async {
+                        final res = await _store
+                            .confirmOrderReceived(order['id'] as String);
+                        if (!ctx.mounted) return;
                         Navigator.pop(ctx);
+                        if (!mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
+                          SnackBar(
+                            content: Text(res['message'] ??
                                 'Terima kasih! Pesanan telah dikonfirmasi diterima.'),
-                            backgroundColor: Colors.green,
+                            backgroundColor: res['success'] == true
+                                ? Colors.green
+                                : Colors.red,
                           ),
                         );
                       },
@@ -396,7 +429,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(24)),
                         ),
-                        onPressed: () {
+                        onPressed: () async {
                           if (messageController.text.trim().isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -408,21 +441,21 @@ class _CustomerHomeState extends State<CustomerHome> {
                             return;
                           }
 
-                          // TODO: Integrasi API -> POST /api/complaints (CodeIgniter 4)
-                          _store.submitComplaint(
+                          final res = await _store.submitComplaint(
                             orderId: order['id'] as String,
-                            customerName: order['customerName'] as String,
-                            productName:
-                                '${order['productName']} (${order['qty']}x)',
                             category: selectedCategory,
                             message: messageController.text.trim(),
                           );
+                          if (!ctx.mounted) return;
                           Navigator.pop(ctx);
+                          if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                  'Laporan masalah terkirim ke Owner & Dapur!'),
-                              backgroundColor: AppColors.primary,
+                            SnackBar(
+                              content: Text(res['message'] ??
+                                  'Laporan masalah diproses'),
+                              backgroundColor: res['success'] == true
+                                  ? AppColors.primary
+                                  : Colors.red,
                             ),
                           );
                         },
@@ -896,6 +929,46 @@ class _CustomerHomeState extends State<CustomerHome> {
             },
           ),
           const SizedBox(height: 12),
+          InkWell(
+            onTap: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _selectedNeedDate,
+                firstDate: DateTime.now(),
+                lastDate: DateTime.now().add(const Duration(days: 365)),
+              );
+              if (picked != null) {
+                setState(() => _selectedNeedDate = picked);
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.calendar_today,
+                          size: 18, color: AppColors.primary),
+                      SizedBox(width: 10),
+                      Text('Tanggal Kebutuhan Kue',
+                          style: TextStyle(fontSize: 13)),
+                    ],
+                  ),
+                  Text(
+                    '${_selectedNeedDate.year}-${_selectedNeedDate.month.toString().padLeft(2, '0')}-${_selectedNeedDate.day.toString().padLeft(2, '0')}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, color: AppColors.primary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: _selectedDeliveryMethod,
             decoration: InputDecoration(
@@ -1008,8 +1081,9 @@ class _CustomerHomeState extends State<CustomerHome> {
             itemBuilder: (context, index) {
               final order = _store.orders[index];
               final status = order['status'] as String;
-              final canConfirmReceived = (status == 'Siap Diambil/Dikirim' ||
-                      status == 'Selesai') &&
+              final canMarkCourier = status == 'Pesanan Siap';
+              final canConfirmReceived = (status == 'Dalam Pengiriman' ||
+                      status == 'Pesanan Siap') &&
                   order['isReceivedConfirmed'] != true;
 
               return Container(
@@ -1107,6 +1181,33 @@ class _CustomerHomeState extends State<CustomerHome> {
                               style:
                                   TextStyle(color: Colors.white, fontSize: 11)),
                         ),
+                        if (canMarkCourier)
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blue,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20)),
+                            ),
+                            onPressed: () async {
+                              final res = await _store
+                                  .markCourierOrdered(order['id'] as String);
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      res['message'] ?? 'Status diperbarui'),
+                                  backgroundColor: res['success'] == true
+                                      ? Colors.blue
+                                      : Colors.red,
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.local_taxi,
+                                color: Colors.white, size: 15),
+                            label: const Text('Kurir Dipesan',
+                                style: TextStyle(
+                                    color: Colors.white, fontSize: 11)),
+                          ),
                         if (canConfirmReceived)
                           ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
@@ -1114,15 +1215,17 @@ class _CustomerHomeState extends State<CustomerHome> {
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(20)),
                             ),
-                            onPressed: () {
-                              // TODO: Integrasi API -> POST /api/orders/{id}/confirm-received
-                              _store
+                            onPressed: () async {
+                              final res = await _store
                                   .confirmOrderReceived(order['id'] as String);
+                              if (!mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
+                                SnackBar(
+                                  content: Text(res['message'] ??
                                       'Terima kasih! Pesanan dikonfirmasi telah diterima.'),
-                                  backgroundColor: Colors.green,
+                                  backgroundColor: res['success'] == true
+                                      ? Colors.green
+                                      : Colors.red,
                                 ),
                               );
                             },

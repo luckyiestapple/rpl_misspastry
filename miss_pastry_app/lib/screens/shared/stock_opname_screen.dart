@@ -68,12 +68,12 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
     if (mounted) setState(() {});
   }
 
-  void _submitOpname() {
-    final Map<String, double> physicalMap = {};
-    final Map<String, String> notesMap = {};
+  Future<void> _submitOpname() async {
+    final List<Map<String, dynamic>> itemsPayload = [];
 
     for (final ing in _store.ingredients) {
       final id = ing['id'] as String;
+      final systemStock = (ing['stock'] as num).toDouble();
       final val = double.tryParse(_physicalControllers[id]?.text.trim() ?? '');
       if (val == null || val < 0) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -84,27 +84,35 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
         );
         return;
       }
-      physicalMap[id] = val;
-      notesMap[id] = _noteControllers[id]?.text.trim() ?? '';
+      final note = _noteControllers[id]?.text.trim() ?? '';
+      if ((val - systemStock).abs() > 0.0001 && note.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Keterangan wajib diisi untuk ${ing['name']} karena ada selisih stok.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+      final idNum = int.tryParse(id);
+      if (idNum != null) {
+        itemsPayload.add({
+          'id_bahan': idNum,
+          'stok_nyata': val,
+          'keterangan': note,
+        });
+      }
     }
 
-    // TODO: Integrasi API -> POST /api/stock-opname (CodeIgniter 4)
-    final adjusted = _store.performStockOpname(
-      physicalCountsInStockUnit: physicalMap,
-      notesByIngredientId: notesMap,
-      checkedBy: widget.actorLabel,
-    );
-
+    final res = await _store.performStockOpname(items: itemsPayload);
+    if (!mounted) return;
     _syncControllersFromStore();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          adjusted == 0
-              ? 'Semua stok fisik cocok dengan sistem. Tidak ada perubahan.'
-              : 'Stock Opname selesai! $adjusted bahan baku telah disesuaikan.',
-        ),
-        backgroundColor: adjusted == 0 ? Colors.blueGrey : Colors.green,
+        content: Text(res['message'] ?? 'Stock opname diproses'),
+        backgroundColor: res['success'] == true ? Colors.green : Colors.red,
       ),
     );
   }
@@ -304,67 +312,86 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _store.opnameHistory.length,
-              itemBuilder: (context, index) {
-                final op = _store.opnameHistory[index];
-                final diff = (op['diff'] as num).toDouble();
-                final unit = op['unit'] as String;
-                final isSurplus = diff >= 0;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              op['ingredientName'] as String,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 13),
-                            ),
-                            Text(
-                              'Sistem: ${_store.formatQuantity((op['systemStock'] as num).toDouble(), unit)} → Fisik: ${_store.formatQuantity((op['physicalStock'] as num).toDouble(), unit)}',
-                              style: const TextStyle(
-                                  fontSize: 11, color: AppColors.textBrown),
-                            ),
-                            Text(
-                              '${op['notes']} • ${op['checkedBy']} (${op['date']})',
-                              style: const TextStyle(
-                                  fontSize: 10, color: Colors.grey),
-                            ),
-                          ],
-                        ),
+            Builder(
+              builder: (context) {
+                final opnameList = _store.stockHistory
+                    .where((h) => h['jenis_mutasi'] == 'Penyesuaian')
+                    .toList();
+                if (opnameList.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('Belum ada riwayat stock opname.',
+                        style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  );
+                }
+                return ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: opnameList.length,
+                  itemBuilder: (context, index) {
+                    final op = opnameList[index];
+                    final sys =
+                        double.tryParse(op['stok_sebelum'].toString()) ?? 0.0;
+                    final phy =
+                        double.tryParse((op['stok_nyata'] ?? op['stok_sesudah']).toString()) ?? 0.0;
+                    final diff =
+                        double.tryParse((op['selisih'] ?? (phy - sys)).toString()) ?? 0.0;
+                    final unit = (op['satuan'] ?? 'kg').toString();
+                    final isSurplus = diff >= 0;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: isSurplus
-                              ? AppColors.softGreen
-                              : AppColors.softRed,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${isSurplus ? '+' : '-'}${_store.formatQuantity(diff.abs(), unit)}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isSurplus ? Colors.green : Colors.red,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  (op['nama_bahan'] ?? '-').toString(),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                                Text(
+                                  'Sistem: ${_store.formatQuantity(sys, unit)} → Fisik: ${_store.formatQuantity(phy, unit)}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: AppColors.textBrown),
+                                ),
+                                Text(
+                                  '${op['keterangan'] ?? '-'} • ${op['dicatat_oleh_nama'] ?? '-'} (${op['waktu_mutasi'] ?? ''})',
+                                  style: const TextStyle(
+                                      fontSize: 10, color: Colors.grey),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isSurplus
+                                  ? AppColors.softGreen
+                                  : AppColors.softRed,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '${isSurplus ? '+' : '-'}${_store.formatQuantity(diff.abs(), unit)}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isSurplus ? Colors.green : Colors.red,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    );
+                  },
                 );
               },
             ),

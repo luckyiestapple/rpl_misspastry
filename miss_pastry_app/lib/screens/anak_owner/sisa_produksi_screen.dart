@@ -59,7 +59,7 @@ class _SisaProduksiScreenState extends State<SisaProduksiScreen> {
     return [baseUnit];
   }
 
-  void _submitWaste() {
+  Future<void> _submitWaste() async {
     final qty = double.tryParse(_qtyController.text.trim()) ?? 0.0;
     if (qty <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -76,19 +76,23 @@ class _SisaProduksiScreenState extends State<SisaProduksiScreen> {
         ? _customReasonController.text.trim()
         : _selectedReason;
 
-    // TODO: Integrasi API -> POST /api/waste (CodeIgniter 4)
-    final msg = _store.recordWaste(
+    final res = await _store.recordStockAdjustment(
       ingredientId: _selectedIngredientId,
       qty: qty,
       inputUnit: _inputUnit,
-      reason: finalReason,
+      tipe: 'KELEBIHAN_PEMAKAIAN',
+      keterangan: finalReason,
     );
 
+    if (!mounted) return;
     _qtyController.clear();
     _customReasonController.clear();
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: AppColors.primary),
+      SnackBar(
+        content: Text(res['message'] ?? 'Penyesuaian diproses'),
+        backgroundColor: res['success'] == true ? AppColors.primary : Colors.red,
+      ),
     );
   }
 
@@ -295,66 +299,81 @@ class _SisaProduksiScreenState extends State<SisaProduksiScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _store.wasteHistory.length,
-              itemBuilder: (context, index) {
-                final wst = _store.wasteHistory[index];
-                final qtyStr = _store.formatQuantity(
-                  (wst['qty'] as num).toDouble(),
-                  wst['unit'] as String,
-                );
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              wst['itemName'] as String,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 13),
-                            ),
-                            Text(
-                              'Alasan: ${wst['reason']}',
-                              style: const TextStyle(
-                                  fontSize: 11, color: AppColors.textBrown),
-                            ),
-                            Text(
-                              '${wst['recordedBy']} • ${wst['date']}',
-                              style: const TextStyle(
-                                  fontSize: 10, color: Colors.grey),
-                            ),
-                          ],
-                        ),
+            Builder(
+              builder: (context) {
+                final wasteList = _store.stockHistory
+                    .where((h) => h['jenis_mutasi'] == 'Keluar')
+                    .toList();
+                if (wasteList.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('Belum ada catatan pengurangan stok.',
+                        style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  );
+                }
+                return ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: wasteList.length,
+                  itemBuilder: (context, index) {
+                    final wst = wasteList[index];
+                    final qty = double.tryParse(
+                            wst['jumlah_perubahan'].toString()) ??
+                        0.0;
+                    final qtyStr = _store.formatQuantity(
+                        qty, (wst['satuan'] ?? 'kg').toString());
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: AppColors.softRed,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '-$qtyStr',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.red,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  (wst['nama_bahan'] ?? '-').toString(),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                                Text(
+                                  'Keterangan: ${wst['keterangan'] ?? '-'}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: AppColors.textBrown),
+                                ),
+                                Text(
+                                  '${wst['dicatat_oleh_nama'] ?? '-'} • ${wst['waktu_mutasi'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontSize: 10, color: Colors.grey),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: AppColors.softRed,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '-$qtyStr',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    );
+                  },
                 );
               },
             ),

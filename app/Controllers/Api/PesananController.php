@@ -4,10 +4,19 @@ namespace App\Controllers\Api;
 
 class PesananController extends BaseApiController
 {
+    private const STATUS_VALID = [
+        'PESANAN_DITERIMA',
+        'MENUNGGU_PRODUKSI',
+        'DALAM_PRODUKSI',
+        'PESANAN_SIAP',
+        'KURIR_DIPESAN',
+        'DALAM_PENGIRIMAN',
+        'SELESAI',
+    ];
+
     private function ambilCustomer()
     {
-        $db = db_connect();
-        return $db->table('customer')
+        return db_connect()->table('customer')
             ->where('id_pengguna', $this->pengguna()['id_pengguna'])
             ->get()
             ->getRowArray();
@@ -15,7 +24,7 @@ class PesananController extends BaseApiController
 
     /**
      * GET /api/pesanan
-     * Customer melihat pesanannya sendiri; Owner & Anak Owner melihat semua pesanan.
+     * Customer melihat pesanannya sendiri; Owner & Anak Owner melihat semua pesanan (termasuk pesanan manual).
      */
     public function index()
     {
@@ -23,9 +32,9 @@ class PesananController extends BaseApiController
         $db   = db_connect();
 
         $builder = $db->table('pesanan p')
-            ->select('p.*, u.nama AS nama_customer, c.no_telepon, c.alamat_kontak, pb.status_pembayaran, pb.metode_pembayaran')
-            ->join('customer c', 'c.id_customer = p.id_customer')
-            ->join('pengguna u', 'u.id_pengguna = c.id_pengguna')
+            ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak, pb.status_pembayaran, pb.metode_pembayaran")
+            ->join('customer c', 'c.id_customer = p.id_customer', 'left')
+            ->join('pengguna u', 'u.id_pengguna = c.id_pengguna', 'left')
             ->join('pembayaran pb', 'pb.id_pesanan = p.id_pesanan', 'left')
             ->orderBy('p.tanggal_pemesanan', 'DESC');
 
@@ -37,12 +46,34 @@ class PesananController extends BaseApiController
             $builder->where('p.id_customer', $customer['id_customer']);
         }
 
-        return $this->ok($builder->get()->getResultArray());
+        $orders = $builder->get()->getResultArray();
+        if (empty($orders)) {
+            return $this->ok([]);
+        }
+
+        $orderIds = array_column($orders, 'id_pesanan');
+        $allItems = $db->table('detail_pesanan dp')
+            ->select('dp.*, pr.nama_kue, pr.kategori')
+            ->join('produk pr', 'pr.id_produk = dp.id_produk')
+            ->whereIn('dp.id_pesanan', $orderIds)
+            ->get()
+            ->getResultArray();
+
+        $itemsByOrder = [];
+        foreach ($allItems as $item) {
+            $itemsByOrder[$item['id_pesanan']][] = $item;
+        }
+
+        foreach ($orders as &$order) {
+            $order['items'] = $itemsByOrder[$order['id_pesanan']] ?? [];
+        }
+
+        return $this->ok($orders);
     }
 
     /**
      * GET /api/pesanan/{id}
-     * Detail pesanan beserta daftar kue, info pembayaran, dan riwayat status.
+     * Detail pesanan beserta daftar kue, info pembayaran, dan riwayat status (FR-20, FR-68).
      */
     public function show($id = null)
     {
@@ -50,9 +81,9 @@ class PesananController extends BaseApiController
         $db   = db_connect();
 
         $pesanan = $db->table('pesanan p')
-            ->select('p.*, u.nama AS nama_customer, c.no_telepon, c.alamat_kontak')
-            ->join('customer c', 'c.id_customer = p.id_customer')
-            ->join('pengguna u', 'u.id_pengguna = c.id_pengguna')
+            ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak")
+            ->join('customer c', 'c.id_customer = p.id_customer', 'left')
+            ->join('pengguna u', 'u.id_pengguna = c.id_pengguna', 'left')
             ->where('p.id_pesanan', $id)
             ->get()
             ->getRowArray();
@@ -96,14 +127,13 @@ class PesananController extends BaseApiController
     }
 
     /**
-     * POST /api/pesanan/checkout
-     * Customer melakukan checkout dari isi keranjang aktif menjadi pesanan baru.
+     * POST /api/pesanan/checkout (Customer)
      */
     public function checkout()
     {
         $user = $this->pengguna();
         if ($user['role'] !== 'CUSTOMER') {
-            return $this->gagal('Hanya Customer yang dapat membuat pesanan.', 403);
+            return $this->gagal('Hanya Customer yang dapat melakukan checkout.', 403);
         }
 
         $data = $this->input();
@@ -113,7 +143,7 @@ class PesananController extends BaseApiController
             'metode_pembayaran' => 'permit_empty|max_length[50]',
         ];
         if (! $this->validateData($data, $rules)) {
-            return $this->gagal('Data checkout tidak valid.', 422, $this->validator->getErrors());
+            return $this->gagal('Data checkout tidak valid. Tanggal kebutuhan wajib diisi.', 422, $this->validator->getErrors());
         }
 
         $customer = $this->ambilCustomer();
@@ -155,11 +185,12 @@ class PesananController extends BaseApiController
 
         $db->table('pesanan')->insert([
             'id_customer'       => $customer['id_customer'],
+            'sumber_pesanan'    => 'Aplikasi',
             'tanggal_pemesanan' => $sekarang,
             'tanggal_kebutuhan' => $data['tanggal_kebutuhan'],
             'catatan_pesanan'   => $data['catatan_pesanan'] ?? null,
             'total_transaksi'   => $totalTransaksi,
-            'status_pesanan'    => 'MENUNGGU_KONFIRMASI',
+            'status_pesanan'    => 'PESANAN_DITERIMA',
         ]);
         $idPesanan = (int) $db->insertID();
 
@@ -175,27 +206,23 @@ class PesananController extends BaseApiController
             ]);
         }
 
-        // Buat tagihan pembayaran awal (BELUM_LUNAS)
         $db->table('pembayaran')->insert([
-            'id_pesanan'        => $idPesanan,
-            'tanggal_pembayaran'=> null,
-            'nominal'           => $totalTransaksi,
-            'metode_pembayaran' => $data['metode_pembayaran'] ?? 'TRANSFER',
-            'status_pembayaran' => 'BELUM_LUNAS',
+            'id_pesanan'         => $idPesanan,
+            'tanggal_pembayaran' => null,
+            'nominal'            => $totalTransaksi,
+            'metode_pembayaran'  => $data['metode_pembayaran'] ?? 'TRANSFER',
+            'status_pembayaran'  => 'BELUM_LUNAS',
         ]);
 
-        // Catat log status awal
         $db->table('log_status_pesanan')->insert([
             'id_pesanan'        => $idPesanan,
             'diubah_oleh'       => $user['id_pengguna'],
             'status_sebelumnya' => null,
-            'status_baru'       => 'MENUNGGU_KONFIRMASI',
+            'status_baru'       => 'PESANAN_DITERIMA',
             'waktu_perubahan'   => $sekarang,
         ]);
 
-        // Kosongkan keranjang setelah checkout
         $db->table('detail_keranjang')->where('id_keranjang', $keranjang['id_keranjang'])->delete();
-
         $db->transComplete();
 
         if (! $db->transStatus()) {
@@ -206,25 +233,129 @@ class PesananController extends BaseApiController
     }
 
     /**
-     * PUT /api/pesanan/{id}/status
-     * Owner & Anak Owner mengubah status pesanan sekaligus mencatat log perubahan.
+     * POST /api/pesanan/manual (Owner & Anak Owner, FR-54)
+     * Input pesanan pelanggan langsung / WhatsApp masuk ke antrean pesanan yang sama.
      */
-    public function ubahStatus($id = null)
+    public function buatManual()
     {
         $user = $this->pengguna();
-        if ($user['role'] === 'CUSTOMER') {
-            return $this->gagal('Customer tidak dapat mengubah status pesanan.', 403);
+        if (! in_array($user['role'], ['OWNER', 'ANAK_OWNER'], true)) {
+            return $this->gagal('Hanya Owner atau Anak Owner yang dapat menginput pesanan.', 403);
         }
 
         $data = $this->input();
         $rules = [
-            'status_pesanan' => 'required|in_list[MENUNGGU_KONFIRMASI,DIBAYAR,SIAP_DIPRODUKSI,DALAM_PRODUKSI,SELESAI]',
+            'nama_pelanggan'    => 'required|max_length[100]',
+            'no_telepon'        => 'permit_empty|max_length[20]',
+            'tanggal_kebutuhan' => 'required|valid_date[Y-m-d]',
+            'catatan_pesanan'   => 'permit_empty',
+            'metode_pembayaran' => 'permit_empty|max_length[50]',
+            'status_pembayaran' => 'permit_empty|in_list[BELUM_LUNAS,LUNAS]',
+        ];
+        if (! $this->validateData($data, $rules)) {
+            return $this->gagal('Data pesanan tidak valid.', 422, $this->validator->getErrors());
+        }
+
+        if (empty($data['items']) || ! is_array($data['items'])) {
+            return $this->gagal('Minimal harus memilih 1 produk.', 422);
+        }
+
+        $db             = db_connect();
+        $totalTransaksi = 0;
+        $detailRows     = [];
+
+        foreach ($data['items'] as $item) {
+            $idProduk = (int) ($item['id_produk'] ?? 0);
+            $jumlah   = (int) ($item['jumlah'] ?? 0);
+            if ($idProduk <= 0 || $jumlah <= 0) {
+                continue;
+            }
+            $produk = $db->table('produk')->where('id_produk', $idProduk)->get()->getRowArray();
+            if (! $produk) {
+                return $this->gagal("Produk ID {$idProduk} tidak ditemukan.", 404);
+            }
+            $hargaSatuan     = (float) $produk['harga'];
+            $subtotal        = $hargaSatuan * $jumlah;
+            $totalTransaksi += $subtotal;
+            $detailRows[]    = [
+                'id_produk'               => $idProduk,
+                'jumlah'                  => $jumlah,
+                'harga_satuan_saat_pesan' => $hargaSatuan,
+                'subtotal'                => $subtotal,
+            ];
+        }
+
+        if (empty($detailRows)) {
+            return $this->gagal('Item produk tidak valid.', 422);
+        }
+
+        $sekarang         = date('Y-m-d H:i:s');
+        $statusPembayaran = $data['status_pembayaran'] ?? 'LUNAS';
+        $statusAwal       = $statusPembayaran === 'LUNAS' ? 'MENUNGGU_PRODUKSI' : 'PESANAN_DITERIMA';
+
+        $db->transStart();
+        $db->table('pesanan')->insert([
+            'id_customer'           => null,
+            'nama_pelanggan_manual' => $data['nama_pelanggan'],
+            'no_telepon_manual'     => $data['no_telepon'] ?? null,
+            'sumber_pesanan'        => $data['sumber_pesanan'] ?? 'Manual',
+            'tanggal_pemesanan'     => $sekarang,
+            'tanggal_kebutuhan'     => $data['tanggal_kebutuhan'],
+            'catatan_pesanan'       => $data['catatan_pesanan'] ?? null,
+            'total_transaksi'       => $totalTransaksi,
+            'status_pesanan'        => $statusAwal,
+        ]);
+        $idPesanan = (int) $db->insertID();
+
+        foreach ($detailRows as $row) {
+            $row['id_pesanan'] = $idPesanan;
+            $db->table('detail_pesanan')->insert($row);
+        }
+
+        $db->table('pembayaran')->insert([
+            'id_pesanan'         => $idPesanan,
+            'tanggal_pembayaran' => $statusPembayaran === 'LUNAS' ? $sekarang : null,
+            'nominal'            => $totalTransaksi,
+            'metode_pembayaran'  => $data['metode_pembayaran'] ?? 'TUNAI',
+            'status_pembayaran'  => $statusPembayaran,
+        ]);
+
+        $db->table('log_status_pesanan')->insert([
+            'id_pesanan'        => $idPesanan,
+            'diubah_oleh'       => $user['id_pengguna'],
+            'status_sebelumnya' => null,
+            'status_baru'       => $statusAwal,
+            'waktu_perubahan'   => $sekarang,
+        ]);
+        $db->transComplete();
+
+        if (! $db->transStatus()) {
+            return $this->gagal('Gagal menyimpan pesanan.', 500);
+        }
+
+        return $this->ok(['id_pesanan' => $idPesanan, 'total_transaksi' => $totalTransaksi], 'Pesanan berhasil dicatat', 201);
+    }
+
+    /**
+     * PUT /api/pesanan/{id}/status (Owner & Anak Owner)
+     */
+    public function ubahStatus($id = null)
+    {
+        $user = $this->pengguna();
+        if (! in_array($user['role'], ['OWNER', 'ANAK_OWNER'], true)) {
+            return $this->gagal('Customer tidak dapat mengubah status pesanan.', 403);
+        }
+
+        $data  = $this->input();
+        $rules = [
+            'status_pesanan' => 'required|in_list[' . implode(',', self::STATUS_VALID) . ']',
+            'nama_kurir'     => 'permit_empty|max_length[100]',
         ];
         if (! $this->validateData($data, $rules)) {
             return $this->gagal('Status pesanan tidak valid.', 422, $this->validator->getErrors());
         }
 
-        $db = db_connect();
+        $db      = db_connect();
         $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
         if (! $pesanan) {
             return $this->gagal('Pesanan tidak ditemukan.', 404);
@@ -232,103 +363,238 @@ class PesananController extends BaseApiController
 
         $statusLama = $pesanan['status_pesanan'];
         $statusBaru = $data['status_pesanan'];
+        $sekarang   = date('Y-m-d H:i:s');
+
+        $updatePesanan = ['status_pesanan' => $statusBaru];
+        if (array_key_exists('nama_kurir', $data)) {
+            $updatePesanan['nama_kurir'] = trim((string) $data['nama_kurir']) !== '' ? trim((string) $data['nama_kurir']) : null;
+        }
+        if ($statusBaru === 'SELESAI' && empty($pesanan['tanggal_diterima'])) {
+            $updatePesanan['tanggal_diterima'] = $sekarang;
+        }
 
         $db->transStart();
-
-        $db->table('pesanan')
-            ->where('id_pesanan', $id)
-            ->update(['status_pesanan' => $statusBaru]);
-
-        // Jika status pesanan diubah menjadi DIBAYAR, otomatis tandai pembayaran LUNAS
-        if ($statusBaru === 'DIBAYAR') {
-            $db->table('pembayaran')
-                ->where('id_pesanan', $id)
-                ->update([
-                    'status_pembayaran'  => 'LUNAS',
-                    'tanggal_pembayaran' => date('Y-m-d H:i:s'),
-                ]);
-        }
+        $db->table('pesanan')->where('id_pesanan', $id)->update($updatePesanan);
 
         $db->table('log_status_pesanan')->insert([
             'id_pesanan'        => $id,
             'diubah_oleh'       => $user['id_pengguna'],
             'status_sebelumnya' => $statusLama,
             'status_baru'       => $statusBaru,
-            'waktu_perubahan'   => date('Y-m-d H:i:s'),
+            'waktu_perubahan'   => $sekarang,
         ]);
-
         $db->transComplete();
 
         return $this->ok(null, 'Status pesanan berhasil diperbarui');
     }
 
     /**
-     * POST /api/pesanan/{id}/bayar
-     * Customer atau Owner mengonfirmasi/mencatat pembayaran pesanan.
+     * PUT /api/pesanan/{id}/konfirmasi-lunas (Owner & Anak Owner, FR-44)
      */
-    public function bayar($id = null)
+    public function konfirmasiLunas($id = null)
     {
         $user = $this->pengguna();
-        $data = $this->input();
-        $rules = [
-            'metode_pembayaran' => 'required|max_length[50]',
-            'nominal'           => 'permit_empty|decimal|greater_than[0]',
-        ];
-        if (! $this->validateData($data, $rules)) {
-            return $this->gagal('Data pembayaran tidak valid.', 422, $this->validator->getErrors());
+        if (! in_array($user['role'], ['OWNER', 'ANAK_OWNER'], true)) {
+            return $this->gagal('Hanya Owner atau Anak Owner yang dapat mengonfirmasi pembayaran lunas.', 403);
         }
 
-        $db = db_connect();
+        $db      = db_connect();
         $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
         if (! $pesanan) {
             return $this->gagal('Pesanan tidak ditemukan.', 404);
         }
 
-        if ($user['role'] === 'CUSTOMER') {
-            $customer = $this->ambilCustomer();
-            if (! $customer || (int) $pesanan['id_customer'] !== (int) $customer['id_customer']) {
-                return $this->gagal('Anda tidak memiliki akses ke pesanan ini.', 403);
-            }
-        }
-
-        $pembayaran = $db->table('pembayaran')->where('id_pesanan', $id)->get()->getRowArray();
-        $sekarang   = date('Y-m-d H:i:s');
-        $nominal    = $data['nominal'] ?? $pesanan['total_transaksi'];
+        $data     = $this->input();
+        $sekarang = date('Y-m-d H:i:s');
+        $metode   = $data['metode_pembayaran'] ?? 'TRANSFER';
 
         $db->transStart();
-
+        $pembayaran = $db->table('pembayaran')->where('id_pesanan', $id)->get()->getRowArray();
         if ($pembayaran) {
-            $db->table('pembayaran')
-                ->where('id_pesanan', $id)
-                ->update([
-                    'tanggal_pembayaran' => $sekarang,
-                    'nominal'            => $nominal,
-                    'metode_pembayaran'  => $data['metode_pembayaran'],
-                    'status_pembayaran'  => 'LUNAS',
-                ]);
+            $db->table('pembayaran')->where('id_pesanan', $id)->update([
+                'tanggal_pembayaran' => $sekarang,
+                'metode_pembayaran'  => $data['metode_pembayaran'] ?? $pembayaran['metode_pembayaran'] ?? $metode,
+                'status_pembayaran'  => 'LUNAS',
+            ]);
         } else {
             $db->table('pembayaran')->insert([
                 'id_pesanan'         => $id,
                 'tanggal_pembayaran' => $sekarang,
-                'nominal'            => $nominal,
-                'metode_pembayaran'  => $data['metode_pembayaran'],
+                'nominal'            => $pesanan['total_transaksi'],
+                'metode_pembayaran'  => $metode,
                 'status_pembayaran'  => 'LUNAS',
             ]);
         }
 
-        if ($pesanan['status_pesanan'] === 'MENUNGGU_KONFIRMASI') {
-            $db->table('pesanan')->where('id_pesanan', $id)->update(['status_pesanan' => 'DIBAYAR']);
+        if ($pesanan['status_pesanan'] === 'PESANAN_DITERIMA') {
+            $db->table('pesanan')->where('id_pesanan', $id)->update(['status_pesanan' => 'MENUNGGU_PRODUKSI']);
             $db->table('log_status_pesanan')->insert([
                 'id_pesanan'        => $id,
                 'diubah_oleh'       => $user['id_pengguna'],
-                'status_sebelumnya' => 'MENUNGGU_KONFIRMASI',
-                'status_baru'       => 'DIBAYAR',
+                'status_sebelumnya' => 'PESANAN_DITERIMA',
+                'status_baru'       => 'MENUNGGU_PRODUKSI',
                 'waktu_perubahan'   => $sekarang,
             ]);
         }
-
         $db->transComplete();
 
-        return $this->ok(null, 'Pembayaran berhasil dicatat');
+        return $this->ok(null, 'Pembayaran berhasil dikonfirmasi lunas');
+    }
+
+    /**
+     * POST /api/pesanan/{id}/bayar
+     * Owner/Anak Owner langsung mengonfirmasi lunas; Customer hanya memilih metode pembayaran (menunggu konfirmasi toko, FR-44).
+     */
+    public function bayar($id = null)
+    {
+        $user = $this->pengguna();
+        if (in_array($user['role'], ['OWNER', 'ANAK_OWNER'], true)) {
+            return $this->konfirmasiLunas($id);
+        }
+
+        $data = $this->input();
+        $rules = [
+            'metode_pembayaran' => 'required|max_length[50]',
+        ];
+        if (! $this->validateData($data, $rules)) {
+            return $this->gagal('Metode pembayaran wajib diisi.', 422, $this->validator->getErrors());
+        }
+
+        $db      = db_connect();
+        $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
+        if (! $pesanan) {
+            return $this->gagal('Pesanan tidak ditemukan.', 404);
+        }
+
+        $customer = $this->ambilCustomer();
+        if (! $customer || (int) $pesanan['id_customer'] !== (int) $customer['id_customer']) {
+            return $this->gagal('Anda tidak memiliki akses ke pesanan ini.', 403);
+        }
+
+        $db->table('pembayaran')->where('id_pesanan', $id)->update([
+            'metode_pembayaran' => $data['metode_pembayaran'],
+        ]);
+
+        return $this->ok(null, 'Metode pembayaran dicatat. Menunggu konfirmasi lunas oleh toko.');
+    }
+
+    /**
+     * POST /api/pesanan/{id}/kurir-dipesan (Customer, FR-57)
+     */
+    public function kurirDipesan($id = null)
+    {
+        $user = $this->pengguna();
+        if ($user['role'] !== 'CUSTOMER') {
+            return $this->gagal('Hanya Customer yang dapat memberitahu kurir sudah dipesan.', 403);
+        }
+
+        $db      = db_connect();
+        $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
+        if (! $pesanan) {
+            return $this->gagal('Pesanan tidak ditemukan.', 404);
+        }
+
+        $customer = $this->ambilCustomer();
+        if (! $customer || (int) $pesanan['id_customer'] !== (int) $customer['id_customer']) {
+            return $this->gagal('Anda tidak memiliki akses ke pesanan ini.', 403);
+        }
+
+        if ($pesanan['status_pesanan'] !== 'PESANAN_SIAP') {
+            return $this->gagal('Kurir hanya dapat dikonfirmasi ketika status Pesanan Siap.', 422);
+        }
+
+        $sekarang = date('Y-m-d H:i:s');
+        $db->transStart();
+        $db->table('pesanan')->where('id_pesanan', $id)->update(['status_pesanan' => 'KURIR_DIPESAN']);
+        $db->table('log_status_pesanan')->insert([
+            'id_pesanan'        => $id,
+            'diubah_oleh'       => $user['id_pengguna'],
+            'status_sebelumnya' => 'PESANAN_SIAP',
+            'status_baru'       => 'KURIR_DIPESAN',
+            'waktu_perubahan'   => $sekarang,
+        ]);
+        $db->transComplete();
+
+        return $this->ok(null, 'Status diperbarui menjadi Kurir Dipesan');
+    }
+
+    /**
+     * PUT /api/pesanan/{id}/kirim (Owner & Anak Owner, FR-58)
+     */
+    public function kirim($id = null)
+    {
+        $user = $this->pengguna();
+        if (! in_array($user['role'], ['OWNER', 'ANAK_OWNER'], true)) {
+            return $this->gagal('Hanya Owner atau Anak Owner yang dapat mengubah status pengiriman.', 403);
+        }
+
+        $db      = db_connect();
+        $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
+        if (! $pesanan) {
+            return $this->gagal('Pesanan tidak ditemukan.', 404);
+        }
+
+        $data      = $this->input();
+        $namaKurir = trim((string) ($data['nama_kurir'] ?? ''));
+        $sekarang  = date('Y-m-d H:i:s');
+
+        $db->transStart();
+        $db->table('pesanan')->where('id_pesanan', $id)->update([
+            'status_pesanan' => 'DALAM_PENGIRIMAN',
+            'nama_kurir'     => $namaKurir !== '' ? $namaKurir : $pesanan['nama_kurir'],
+        ]);
+        $db->table('log_status_pesanan')->insert([
+            'id_pesanan'        => $id,
+            'diubah_oleh'       => $user['id_pengguna'],
+            'status_sebelumnya' => $pesanan['status_pesanan'],
+            'status_baru'       => 'DALAM_PENGIRIMAN',
+            'waktu_perubahan'   => $sekarang,
+        ]);
+        $db->transComplete();
+
+        return $this->ok(null, 'Pesanan dalam pengiriman');
+    }
+
+    /**
+     * POST /api/pesanan/{id}/konfirmasi-terima (Customer, FR-59)
+     */
+    public function konfirmasiTerima($id = null)
+    {
+        $user = $this->pengguna();
+        if ($user['role'] !== 'CUSTOMER') {
+            return $this->gagal('Hanya Customer yang dapat mengonfirmasi penerimaan pesanan.', 403);
+        }
+
+        $db      = db_connect();
+        $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
+        if (! $pesanan) {
+            return $this->gagal('Pesanan tidak ditemukan.', 404);
+        }
+
+        $customer = $this->ambilCustomer();
+        if (! $customer || (int) $pesanan['id_customer'] !== (int) $customer['id_customer']) {
+            return $this->gagal('Anda tidak memiliki akses ke pesanan ini.', 403);
+        }
+
+        if (! in_array($pesanan['status_pesanan'], ['DALAM_PENGIRIMAN', 'PESANAN_SIAP'], true)) {
+            return $this->gagal('Pesanan belum siap untuk dikonfirmasi penerimaannya.', 422);
+        }
+
+        $sekarang = date('Y-m-d H:i:s');
+        $db->transStart();
+        $db->table('pesanan')->where('id_pesanan', $id)->update([
+            'status_pesanan'   => 'SELESAI',
+            'tanggal_diterima' => $sekarang,
+        ]);
+        $db->table('log_status_pesanan')->insert([
+            'id_pesanan'        => $id,
+            'diubah_oleh'       => $user['id_pengguna'],
+            'status_sebelumnya' => $pesanan['status_pesanan'],
+            'status_baru'       => 'SELESAI',
+            'waktu_perubahan'   => $sekarang,
+        ]);
+        $db->transComplete();
+
+        return $this->ok(['tanggal_diterima' => $sekarang], 'Pesanan dikonfirmasi telah diterima');
     }
 }

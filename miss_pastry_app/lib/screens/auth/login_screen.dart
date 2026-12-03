@@ -91,6 +91,108 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  void _showRegisterDialog() {
+    final namaCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final alamatCtrl = TextEditingController();
+    bool isSubmitting = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Daftar Akun Customer',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: namaCtrl,
+                  decoration: const InputDecoration(labelText: 'Nama Lengkap'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Email / Username'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                      labelText: 'Kata Sandi (min. 8 karakter)'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'No. Telepon / WA'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: alamatCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'Alamat (Opsional)'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      setDialogState(() => isSubmitting = true);
+                      final res = await ApiService.register(
+                        nama: namaCtrl.text.trim(),
+                        usernameEmail: emailCtrl.text.trim(),
+                        password: passCtrl.text.trim(),
+                        noTelepon: phoneCtrl.text.trim(),
+                        alamatKontak: alamatCtrl.text.trim(),
+                      );
+                      if (!ctx.mounted) return;
+                      setDialogState(() => isSubmitting = false);
+                      if (res['success'] == true) {
+                        Navigator.pop(ctx);
+                        setState(() {
+                          _emailController.text = emailCtrl.text.trim();
+                          _passwordController.text = passCtrl.text.trim();
+                        });
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(res['message'] ?? 'Registrasi berhasil!'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      } else {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(
+                            content: Text(res['message'] ?? 'Registrasi gagal'),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
+                    },
+              child: Text(
+                isSubmitting ? 'Menyimpan...' : 'Daftar',
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Theme(
@@ -217,7 +319,18 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: _showRegisterDialog,
+                    child: const Text(
+                      'Belum punya akun? Daftar Customer di sini',
+                      style: TextStyle(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),

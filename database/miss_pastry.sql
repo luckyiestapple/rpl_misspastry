@@ -129,6 +129,7 @@ CREATE TABLE `komplain` (
   `id_komplain` int(10) UNSIGNED NOT NULL,
   `id_pesanan` int(10) UNSIGNED NOT NULL,
   `id_customer` int(10) UNSIGNED NOT NULL,
+  `alasan_komplain` varchar(100) DEFAULT NULL,
   `deskripsi_komplain` text NOT NULL,
   `bukti_foto_url` varchar(255) DEFAULT NULL,
   `status_komplain` enum('Menunggu','Diproses','Selesai','Ditolak') NOT NULL DEFAULT 'Menunggu',
@@ -257,15 +258,17 @@ INSERT INTO `pengguna` (`id_pengguna`, `nama`, `username_email`, `password_hash`
 
 CREATE TABLE `pesanan` (
   `id_pesanan` int(10) UNSIGNED NOT NULL,
-  `id_customer` int(10) UNSIGNED NOT NULL,
-  `sumber_pesanan` varchar(50) NOT NULL DEFAULT 'Website',
+  `id_customer` int(10) UNSIGNED DEFAULT NULL,
+  `nama_pelanggan_manual` varchar(100) DEFAULT NULL,
+  `no_telepon_manual` varchar(20) DEFAULT NULL,
+  `sumber_pesanan` varchar(50) NOT NULL DEFAULT 'Aplikasi',
   `tanggal_pemesanan` datetime NOT NULL,
   `tanggal_kebutuhan` date NOT NULL,
   `nama_kurir` varchar(100) DEFAULT NULL,
   `tanggal_diterima` datetime DEFAULT NULL,
   `catatan_pesanan` text DEFAULT NULL,
   `total_transaksi` decimal(12,2) NOT NULL,
-  `status_pesanan` enum('MENUNGGU_KONFIRMASI','DIBAYAR','SIAP_DIPRODUKSI','DALAM_PRODUKSI','SELESAI') NOT NULL DEFAULT 'MENUNGGU_KONFIRMASI'
+  `status_pesanan` enum('PESANAN_DITERIMA','MENUNGGU_PRODUKSI','DALAM_PRODUKSI','PESANAN_SIAP','KURIR_DIPESAN','DALAM_PENGIRIMAN','SELESAI') NOT NULL DEFAULT 'PESANAN_DITERIMA'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -350,6 +353,8 @@ CREATE TABLE `riwayat_stok` (
   `jumlah_perubahan` decimal(10,2) NOT NULL,
   `stok_sebelum` decimal(10,2) NOT NULL,
   `stok_sesudah` decimal(10,2) NOT NULL,
+  `stok_nyata` decimal(10,2) DEFAULT NULL,
+  `selisih` decimal(10,2) DEFAULT NULL,
   `keterangan` text DEFAULT NULL,
   `waktu_mutasi` datetime NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

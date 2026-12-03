@@ -4,8 +4,6 @@ import '../../config/app_theme.dart';
 import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
 import '../auth/login_screen.dart';
-import '../shared/stock_opname_screen.dart';
-import 'sisa_produksi_screen.dart';
 
 class AnakOwnerDashboard extends StatefulWidget {
   const AnakOwnerDashboard({super.key});
@@ -38,13 +36,23 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
   // REVISI POIN 1: FORM INPUT PESANAN MANUAL (OFFLINE / KASIR)
   // ==========================================================
   void _showManualOrderModal() {
+    if (_store.products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Belum ada produk tersedia.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     final nameController = TextEditingController();
     final phoneController = TextEditingController();
     final notesController = TextEditingController();
-    String selectedProduct = _store.products.first['name'] as String;
+    String selectedProductId = _store.products.first['id'] as String;
     int qty = 1;
     String deliveryMethod = 'Ambil di Toko';
-    String initialStatus = 'Dibayar';
+    String paymentStatus = 'LUNAS';
+    DateTime needDate = DateTime.now().add(const Duration(days: 1));
 
     showModalBottomSheet(
       context: context,
@@ -57,8 +65,9 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
             final productObj = _store.products
-                .firstWhere((p) => p['name'] == selectedProduct);
+                .firstWhere((p) => p['id'] == selectedProductId);
             final unitPrice = productObj['price'] as int;
+            final selectedProduct = productObj['name'] as String;
 
             return Padding(
               padding: EdgeInsets.only(
@@ -76,7 +85,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text(
-                          'Input Pesanan Manual',
+                          'Input Pesanan',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -122,7 +131,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: selectedProduct,
+                      initialValue: selectedProductId,
                       isExpanded: true,
                       decoration: InputDecoration(
                         labelText: 'Pilih Produk Kue',
@@ -135,7 +144,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                       ),
                       items: _store.products
                           .map((p) => DropdownMenuItem<String>(
-                                value: p['name'] as String,
+                                value: p['id'] as String,
                                 child: Text(
                                   '${p['name']} (${_store.formatRupiah(p['price'] as int)})',
                                   overflow: TextOverflow.ellipsis,
@@ -144,7 +153,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                           .toList(),
                       onChanged: (val) {
                         if (val != null) {
-                          setModalState(() => selectedProduct = val);
+                          setModalState(() => selectedProductId = val);
                         }
                       },
                     ),
@@ -198,7 +207,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: initialStatus,
+                      initialValue: paymentStatus,
                       decoration: InputDecoration(
                         labelText: 'Status Pembayaran Awal',
                         filled: true,
@@ -210,16 +219,52 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                       ),
                       items: const [
                         DropdownMenuItem(
-                            value: 'Dibayar', child: Text('Sudah Dibayar (Lunas)')),
+                            value: 'LUNAS', child: Text('Sudah Dibayar (Lunas)')),
                         DropdownMenuItem(
-                            value: 'Menunggu Konfirmasi',
-                            child: Text('Menunggu Konfirmasi / DP')),
+                            value: 'BELUM_LUNAS',
+                            child: Text('Belum Lunas')),
                       ],
                       onChanged: (val) {
                         if (val != null) {
-                          setModalState(() => initialStatus = val);
+                          setModalState(() => paymentStatus = val);
                         }
                       },
+                    ),
+                    const SizedBox(height: 10),
+                    InkWell(
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: needDate,
+                          firstDate: DateTime.now(),
+                          lastDate:
+                              DateTime.now().add(const Duration(days: 365)),
+                        );
+                        if (picked != null) {
+                          setModalState(() => needDate = picked);
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Tanggal Kebutuhan',
+                                style: TextStyle(fontSize: 13)),
+                            Text(
+                              '${needDate.year}-${needDate.month.toString().padLeft(2, '0')}-${needDate.day.toString().padLeft(2, '0')}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.primary),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 10),
                     TextField(
@@ -268,7 +313,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                             borderRadius: BorderRadius.circular(25),
                           ),
                         ),
-                        onPressed: () {
+                        onPressed: () async {
                           if (nameController.text.trim().isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -279,31 +324,34 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                             return;
                           }
 
-                          // TODO: Integrasi API -> POST /api/orders/manual
-                          _store.addManualOrCustomerOrder(
-                            customerName: nameController.text.trim(),
-                            phone: phoneController.text.trim().isEmpty
-                                ? '-'
-                                : phoneController.text.trim(),
-                            productName: selectedProduct,
-                            qty: qty,
-                            unitPrice: unitPrice,
-                            deliveryMethod: deliveryMethod,
-                            initialStatus: initialStatus,
-                            source: 'Manual Kasir',
-                            notes: notesController.text.trim(),
+                          final tglKebutuhan =
+                              '${needDate.year}-${needDate.month.toString().padLeft(2, '0')}-${needDate.day.toString().padLeft(2, '0')}';
+                          final res = await _store.addManualOrder(
+                            namaPelanggan: nameController.text.trim(),
+                            noTelepon: phoneController.text.trim(),
+                            idProduk: int.parse(selectedProductId),
+                            jumlah: qty,
+                            tanggalKebutuhan: tglKebutuhan,
+                            statusPembayaran: paymentStatus,
+                            catatan:
+                                '$deliveryMethod${notesController.text.trim().isEmpty ? '' : ' - ${notesController.text.trim()}'}',
                           );
+                          if (!ctx.mounted) return;
                           Navigator.pop(ctx);
+                          if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(
-                                  'Pesanan manual $selectedProduct (${qty}x) berhasil dicatat!'),
-                              backgroundColor: Colors.green,
+                              content: Text(res['success'] == true
+                                  ? 'Pesanan $selectedProduct (${qty}x) berhasil dicatat!'
+                                  : (res['message'] ?? 'Gagal mencatat pesanan')),
+                              backgroundColor: res['success'] == true
+                                  ? Colors.green
+                                  : Colors.red,
                             ),
                           );
                         },
                         child: const Text(
-                          'Simpan Pesanan Manual',
+                          'Simpan Pesanan',
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
@@ -324,14 +372,144 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
   // ==========================================================
   // REVISI POIN 4: MULAI PRODUKSI & POTONG STOK OTOMATIS
   // ==========================================================
-  void _handleStartProduction(Map<String, dynamic> order) {
-    final result = _store.startProductionAndDeductStock(order['id'] as String);
+  Future<void> _handleStartProduction(Map<String, dynamic> order) async {
+    final result = await _store.startProduction(order['id'] as String);
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(result['message'] as String),
         backgroundColor:
-            (result['success'] as bool) ? Colors.green : Colors.red,
+            (result['success'] == true) ? Colors.green : Colors.red,
         duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  Future<void> _handleCompleteProduction(Map<String, dynamic> order) async {
+    final rawOrderId = order['rawId']?.toString();
+    final prod = _store.productions.cast<Map<String, dynamic>?>().firstWhere(
+          (p) => p?['id_pesanan']?.toString() == rawOrderId,
+          orElse: () => null,
+        );
+    if (prod == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mulai produksi terlebih dahulu (validasi H-1).'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+    final idProduksi = int.parse(prod['id_produksi'].toString());
+    final detail = await _store.fetchProductionDetail(idProduksi);
+    if (!mounted) return;
+
+    final rawList = (detail?['pemakaian_bahan'] as List?)?.isNotEmpty == true
+        ? (detail!['pemakaian_bahan'] as List)
+        : ((detail?['takaran_awal_resep'] as List?) ?? []);
+
+    final controllers = <int, TextEditingController>{};
+    final itemsMeta = <Map<String, dynamic>>[];
+    for (final item in rawList) {
+      final m = Map<String, dynamic>.from(item as Map);
+      final idBahan = int.parse(m['id_bahan'].toString());
+      final qty = double.tryParse(m['jumlah_digunakan'].toString()) ?? 0.0;
+      controllers[idBahan] = TextEditingController(
+        text: qty == qty.roundToDouble() ? qty.toInt().toString() : qty.toString(),
+      );
+      itemsMeta.add(m);
+    }
+    final catatanCtrl = TextEditingController(
+      text: detail?['catatan_kebutuhan_manual']?.toString() ?? '',
+    );
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sesuaikan Takaran & Selesaikan Produksi',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Takaran awal diambil dari resep. Ubah jika ada penyesuaian (tidak mengubah resep induk):',
+                style: TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+              const SizedBox(height: 10),
+              if (itemsMeta.isEmpty)
+                const Text(
+                  'Produk ini belum terhubung ke resep. Stok tidak terpotong otomatis.',
+                  style: TextStyle(fontSize: 12, color: Colors.orange),
+                )
+              else
+                ...itemsMeta.map((m) {
+                  final idBahan = int.parse(m['id_bahan'].toString());
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TextField(
+                      controller: controllers[idBahan],
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText:
+                            '${m['nama_bahan']} (${m['satuan'] ?? 'g'})',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  );
+                }),
+              const SizedBox(height: 8),
+              TextField(
+                controller: catatanCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Catatan Kebutuhan / Produksi (Opsional)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Selesaikan & Potong Stok',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    final pemakaianPayload = itemsMeta.map((m) {
+      final idBahan = int.parse(m['id_bahan'].toString());
+      final qty = double.tryParse(controllers[idBahan]!.text.trim()) ?? 0.0;
+      return {
+        'id_bahan': idBahan,
+        'jumlah_digunakan': qty,
+        'satuan': m['satuan'] ?? 'g',
+      };
+    }).toList();
+
+    final res = await _store.completeProduction(
+      idProduksi,
+      pemakaian: pemakaianPayload,
+      catatan: catatanCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message'] ?? 'Produksi selesai'),
+        backgroundColor: res['success'] == true ? Colors.green : Colors.red,
       ),
     );
   }
@@ -525,13 +703,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
             children: [
               Expanded(
                 child: InkWell(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const SisaProduksiScreen()),
-                    );
-                  },
+                  onTap: _showManualOrderModal,
                   borderRadius: BorderRadius.circular(16),
                   child: Container(
                     padding: const EdgeInsets.all(14),
@@ -542,13 +714,13 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                     child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.delete_sweep_outlined,
+                        Icon(Icons.add_shopping_cart,
                             color: AppColors.primary),
                         SizedBox(height: 8),
-                        Text('Sisa Produksi\n/ Waste',
+                        Text('Input\nPesanan',
                             style: TextStyle(
                                 fontWeight: FontWeight.bold, fontSize: 13)),
-                        Text('Catat bahan gagal',
+                        Text('Catat order pelanggan',
                             style: TextStyle(fontSize: 10, color: Colors.grey)),
                       ],
                     ),
@@ -558,16 +730,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
               const SizedBox(width: 12),
               Expanded(
                 child: InkWell(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const StockOpnameScreen(
-                          actorLabel: 'Raka Melati (Anak Owner)',
-                        ),
-                      ),
-                    );
-                  },
+                  onTap: () => setState(() => _selectedIndex = 3),
                   borderRadius: BorderRadius.circular(16),
                   child: Container(
                     padding: const EdgeInsets.all(14),
@@ -578,13 +741,13 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                     child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.fact_check_outlined,
+                        Icon(Icons.inventory_2_outlined,
                             color: AppColors.primary),
                         SizedBox(height: 8),
-                        Text('Stock Opname\nGudang',
+                        Text('Lihat Stok\nBahan Baku',
                             style: TextStyle(
                                 fontWeight: FontWeight.bold, fontSize: 13)),
-                        Text('Cek stok fisik',
+                        Text('Pantau ketersediaan',
                             style: TextStyle(fontSize: 10, color: Colors.grey)),
                       ],
                     ),
@@ -741,19 +904,69 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                               child:
                                   Text(s, style: const TextStyle(fontSize: 12))))
                           .toList(),
-                      onChanged: (val) {
+                      onChanged: (val) async {
                         if (val != null && val != status) {
-                          if (val == 'Dalam Produksi' &&
-                              order['isProductionDeducted'] != true) {
-                            _handleStartProduction(order);
+                          if (val == 'Dalam Produksi') {
+                            await _handleStartProduction(order);
+                          } else if (val == 'Dalam Pengiriman') {
+                            final kurirCtrl = TextEditingController();
+                            final confirm = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Kirim Pesanan'),
+                                content: TextField(
+                                  controller: kurirCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Nama Kurir (Opsional)',
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('Batal'),
+                                  ),
+                                  ElevatedButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('Kirim'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirm == true) {
+                              await _store.shipOrder(order['id'] as String,
+                                  namaKurir: kurirCtrl.text.trim());
+                            }
                           } else {
-                            // TODO: Integrasi API -> PATCH /api/orders/{id}/status
-                            _store.updateOrderStatus(
+                            await _store.updateOrderStatus(
                                 order['id'] as String, val);
                           }
                         }
                       },
                     ),
+                    if (order['paymentStatus'] == 'BELUM_LUNAS') ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final res = await _store
+                                .confirmOrderPaid(order['id'] as String);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(res['message'] ?? 'Lunas'),
+                                backgroundColor: res['success'] == true
+                                    ? Colors.green
+                                    : Colors.red,
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.payments_outlined, size: 16),
+                          label: const Text('Konfirmasi Pembayaran Lunas',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               );
@@ -799,6 +1012,23 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                     Text('Status: ${c['status']}',
                         style:
                             const TextStyle(fontSize: 10, color: Colors.grey)),
+                    if (c['status'] != 'Selesai') ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () async {
+                            await _store.updateComplaint(
+                              c['id'].toString(),
+                              statusKomplain: 'Selesai',
+                              tanggapan: 'Ditindaklanjuti oleh Kasir/Admin.',
+                            );
+                          },
+                          child: const Text('Tandai Selesai',
+                              style: TextStyle(fontSize: 11)),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               );
@@ -836,15 +1066,20 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                 ),
               ),
               TextButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const SisaProduksiScreen()),
+                onPressed: () async {
+                  final res = await _store.resetDailyProduction();
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(res['message'] ?? 'Reset harian selesai'),
+                      backgroundColor:
+                          res['success'] == true ? Colors.green : Colors.red,
+                    ),
                   );
                 },
-                icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                label: const Text('Catat Waste', style: TextStyle(fontSize: 12)),
+                icon: const Icon(Icons.refresh, size: 18),
+                label:
+                    const Text('Reset Harian', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -880,44 +1115,17 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const SisaProduksiScreen()),
-                    );
-                  },
-                  icon: const Icon(Icons.delete_sweep_outlined,
-                      color: Colors.white, size: 16),
-                  label: const Text('Sisa / Waste',
-                      style: TextStyle(color: Colors.white, fontSize: 12)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const StockOpnameScreen(
-                          actorLabel: 'Raka Melati (Anak Owner)',
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.fact_check_outlined, size: 16),
-                  label: const Text('Stock Opname',
-                      style: TextStyle(fontSize: 12)),
-                ),
-              ),
-            ],
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.softAmber,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Text(
+              'Mode Lihat Saja: Penambahan, penyesuaian, dan stock opname bahan baku hanya dapat dilakukan oleh Owner.',
+              style: TextStyle(fontSize: 11, color: Colors.orange),
+            ),
           ),
           const SizedBox(height: 16),
           const Text(
@@ -1109,24 +1317,11 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20)),
                 ),
-                onPressed: () {
-                  // TODO: Integrasi API -> PATCH /api/orders/{id}/status
-                  _store.updateOrderStatus(
-                    order['id'] as String,
-                    'Siap Diambil/Dikirim',
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                          'Pesanan ${order['id']} selesai diproduksi & Siap Diambil/Dikirim!'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                },
+                onPressed: () => _handleCompleteProduction(order),
                 icon: const Icon(Icons.check_circle_outline,
                     color: Colors.white, size: 18),
                 label: const Text(
-                  'Tandai Siap Diambil / Dikirim',
+                  'Selesaikan Produksi (Potong Stok)',
                   style: TextStyle(
                       color: Colors.white,
                       fontSize: 12,

@@ -34,14 +34,22 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
         $routes->get('pesanan', 'PesananController::index');
         $routes->get('pesanan/(:num)', 'PesananController::show/$1');
         $routes->post('pesanan/checkout', 'PesananController::checkout');
+        $routes->post('pesanan/manual', 'PesananController::buatManual');
         $routes->put('pesanan/(:num)/status', 'PesananController::ubahStatus/$1');
         $routes->post('pesanan/(:num)/bayar', 'PesananController::bayar/$1');
+        $routes->put('pesanan/(:num)/konfirmasi-lunas', 'PesananController::konfirmasiLunas/$1');
+        $routes->post('pesanan/(:num)/kurir-dipesan', 'PesananController::kurirDipesan/$1');
+        $routes->put('pesanan/(:num)/kirim', 'PesananController::kirim/$1');
+        $routes->post('pesanan/(:num)/konfirmasi-terima', 'PesananController::konfirmasiTerima/$1');
 
-        // Stok Bahan Baku (Owner & Anak Owner)
+        // Komplain (FR-60, FR-61, FR-69)
+        $routes->get('komplain', 'KomplainController::index');
+        $routes->post('komplain', 'KomplainController::create');
+        $routes->put('komplain/(:num)', 'KomplainController::update/$1');
+
+        // Stok Bahan Baku (Lihat: Owner & Anak Owner; Kelola: Khusus Owner)
         $routes->get('stok-bahan', 'StokBahanController::index');
-        $routes->post('stok-bahan', 'StokBahanController::create');
-        $routes->put('stok-bahan/(:num)', 'StokBahanController::update/$1');
-        $routes->delete('stok-bahan/(:num)', 'StokBahanController::delete/$1');
+        $routes->get('stok-bahan/riwayat', 'StokBahanController::riwayat');
 
         // Resep (Lihat: Owner & Anak Owner berizin; Kelola: Owner)
         $routes->get('resep', 'ResepController::index');
@@ -49,20 +57,30 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
 
         // Produksi H-1 (Owner & Anak Owner)
         $routes->get('produksi', 'ProduksiController::index');
+        $routes->get('produksi/(:num)', 'ProduksiController::show/$1');
         $routes->post('produksi', 'ProduksiController::create');
         $routes->put('produksi/(:num)', 'ProduksiController::update/$1');
+        $routes->post('produksi/reset-harian', 'ProduksiController::resetHarian');
 
-        // Keuangan / Pengeluaran (Owner & Anak Owner berizin)
+        // Keuangan / Pengeluaran (Lihat: Owner & Anak Owner berizin; Catat/Kelola: Khusus Owner)
         $routes->get('pengeluaran', 'PengeluaranController::index');
-        $routes->post('pengeluaran', 'PengeluaranController::create');
-        $routes->put('pengeluaran/(:num)', 'PengeluaranController::update/$1');
-        $routes->delete('pengeluaran/(:num)', 'PengeluaranController::delete/$1');
 
         // Khusus Owner
         $routes->group('', ['filter' => 'role:OWNER'], static function (RouteCollection $routes) {
             $routes->post('produk', 'ProdukController::create');                  // SD-04 Tambah
             $routes->put('produk/(:num)', 'ProdukController::update/$1');         // SD-04 Ubah
             $routes->delete('produk/(:num)', 'ProdukController::nonaktifkan/$1'); // SD-04 Nonaktifkan
+
+            $routes->post('stok-bahan', 'StokBahanController::create');
+            $routes->put('stok-bahan/(:num)', 'StokBahanController::update/$1');
+            $routes->delete('stok-bahan/(:num)', 'StokBahanController::delete/$1');
+            $routes->post('stok-bahan/pembelian', 'StokBahanController::pembelian');
+            $routes->post('stok-bahan/penyesuaian', 'StokBahanController::penyesuaian');
+            $routes->post('stok-bahan/opname', 'StokBahanController::opname');
+
+            $routes->post('pengeluaran', 'PengeluaranController::create');
+            $routes->put('pengeluaran/(:num)', 'PengeluaranController::update/$1');
+            $routes->delete('pengeluaran/(:num)', 'PengeluaranController::delete/$1');
 
             $routes->post('resep', 'ResepController::create');
             $routes->put('resep/(:num)', 'ResepController::update/$1');

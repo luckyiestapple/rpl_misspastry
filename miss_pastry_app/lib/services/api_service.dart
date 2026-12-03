@@ -70,6 +70,46 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> register({
+    required String nama,
+    required String usernameEmail,
+    required String password,
+    required String noTelepon,
+    String alamatKontak = '',
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/auth/register'),
+        headers: await _headers(withAuth: false),
+        body: jsonEncode({
+          'nama': nama,
+          'username_email': usernameEmail,
+          'password': password,
+          'no_telepon': noTelepon,
+          'alamat_kontak': alamatKontak,
+        }),
+      );
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          body['status'] == true) {
+        return {
+          'success': true,
+          'message': body['message'] ?? 'Registrasi berhasil. Silakan login.',
+        };
+      }
+      String msg = body['message']?.toString() ?? 'Registrasi gagal.';
+      if (body['errors'] is Map && (body['errors'] as Map).isNotEmpty) {
+        msg = (body['errors'] as Map).values.first.toString();
+      }
+      return {'success': false, 'message': msg};
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Tidak dapat terhubung ke server CI4 ($e)',
+      };
+    }
+  }
+
   static Future<void> logout() async {
     try {
       await http.post(

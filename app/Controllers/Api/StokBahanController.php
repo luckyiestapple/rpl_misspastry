@@ -4,15 +4,20 @@ namespace App\Controllers\Api;
 
 class StokBahanController extends BaseApiController
 {
-    private function bolehAkses(): bool
+    private function bolehLihat(): bool
     {
         return in_array($this->pengguna()['role'], ['OWNER', 'ANAK_OWNER'], true);
+    }
+
+    private function bolehKelola(): bool
+    {
+        return $this->pengguna()['role'] === 'OWNER';
     }
 
     /** GET /api/stok-bahan */
     public function index()
     {
-        if (! $this->bolehAkses()) {
+        if (! $this->bolehLihat()) {
             return $this->gagal('Akses ditolak.', 403);
         }
 
@@ -24,11 +29,30 @@ class StokBahanController extends BaseApiController
         return $this->ok($data);
     }
 
-    /** POST /api/stok-bahan */
+    /** GET /api/stok-bahan/riwayat */
+    public function riwayat()
+    {
+        if (! $this->bolehLihat()) {
+            return $this->gagal('Akses ditolak.', 403);
+        }
+
+        $data = db_connect()->table('riwayat_stok rs')
+            ->select('rs.*, sb.nama_bahan, sb.satuan, u.nama AS dicatat_oleh_nama')
+            ->join('stok_bahan sb', 'sb.id_bahan = rs.id_bahan')
+            ->join('pengguna u', 'u.id_pengguna = rs.dicatat_oleh')
+            ->orderBy('rs.waktu_mutasi', 'DESC')
+            ->orderBy('rs.id_riwayat_stok', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        return $this->ok($data);
+    }
+
+    /** POST /api/stok-bahan (Khusus OWNER) */
     public function create()
     {
-        if (! $this->bolehAkses()) {
-            return $this->gagal('Akses ditolak.', 403);
+        if (! $this->bolehKelola()) {
+            return $this->gagal('Hanya Owner yang dapat menambah bahan baku.', 403);
         }
 
         $data = $this->input();
@@ -42,27 +66,40 @@ class StokBahanController extends BaseApiController
         }
 
         $db = db_connect();
+        $db->transStart();
         $db->table('stok_bahan')->insert([
             'nama_bahan'  => $data['nama_bahan'],
             'jumlah_stok' => $data['jumlah_stok'],
             'satuan'      => $data['satuan'],
         ]);
-
         $id = (int) $db->insertID();
-        $baru = $db->table('stok_bahan')->where('id_bahan', $id)->get()->getRowArray();
 
+        $db->table('riwayat_stok')->insert([
+            'id_bahan'         => $id,
+            'dicatat_oleh'     => $this->pengguna()['id_pengguna'],
+            'jenis_mutasi'     => 'Masuk',
+            'jumlah_perubahan' => (float) $data['jumlah_stok'],
+            'stok_sebelum'     => 0,
+            'stok_sesudah'     => (float) $data['jumlah_stok'],
+            'keterangan'       => $data['keterangan'] ?? 'Stok awal bahan baku baru',
+            'waktu_mutasi'     => date('Y-m-d H:i:s'),
+        ]);
+        $db->transComplete();
+
+        $baru = $db->table('stok_bahan')->where('id_bahan', $id)->get()->getRowArray();
         return $this->ok($baru, 'Stok bahan berhasil ditambahkan', 201);
     }
 
-    /** PUT /api/stok-bahan/{id} */
+    /** PUT /api/stok-bahan/{id} (Khusus OWNER) */
     public function update($id = null)
     {
-        if (! $this->bolehAkses()) {
-            return $this->gagal('Akses ditolak.', 403);
+        if (! $this->bolehKelola()) {
+            return $this->gagal('Hanya Owner yang dapat memperbarui stok bahan.', 403);
         }
 
         $db = db_connect();
-        if (! $db->table('stok_bahan')->where('id_bahan', $id)->get()->getRowArray()) {
+        $lama = $db->table('stok_bahan')->where('id_bahan', $id)->get()->getRowArray();
+        if (! $lama) {
             return $this->gagal('Bahan baku tidak ditemukan.', 404);
         }
 
@@ -86,11 +123,11 @@ class StokBahanController extends BaseApiController
         return $this->ok($terbaru, 'Stok bahan berhasil diperbarui');
     }
 
-    /** DELETE /api/stok-bahan/{id} */
+    /** DELETE /api/stok-bahan/{id} (Khusus OWNER) */
     public function delete($id = null)
     {
-        if (! $this->bolehAkses()) {
-            return $this->gagal('Akses ditolak.', 403);
+        if (! $this->bolehKelola()) {
+            return $this->gagal('Hanya Owner yang dapat menghapus bahan baku.', 403);
         }
 
         $db = db_connect();
@@ -105,5 +142,217 @@ class StokBahanController extends BaseApiController
 
         $db->table('stok_bahan')->where('id_bahan', $id)->delete();
         return $this->ok(null, 'Bahan baku berhasil dihapus');
+    }
+
+    /**
+     * POST /api/stok-bahan/pembelian (Khusus OWNER, FR-65, FR-67)
+     */
+    public function pembelian()
+    {
+        if (! $this->bolehKelola()) {
+            return $this->gagal('Hanya Owner yang dapat mencatat pembelian bahan.', 403);
+        }
+
+        $data = $this->input();
+        $rules = [
+            'id_bahan'    => 'required|is_natural_no_zero',
+            'jumlah'      => 'required|decimal|greater_than[0]',
+            'total_biaya' => 'permit_empty|decimal|greater_than_equal_to[0]',
+            'supplier'    => 'permit_empty|max_length[100]',
+            'keterangan'  => 'permit_empty|max_length[255]',
+        ];
+        if (! $this->validateData($data, $rules)) {
+            return $this->gagal('Data pembelian tidak valid.', 422, $this->validator->getErrors());
+        }
+
+        $db = db_connect();
+        $bahan = $db->table('stok_bahan')->where('id_bahan', $data['id_bahan'])->get()->getRowArray();
+        if (! $bahan) {
+            return $this->gagal('Bahan baku tidak ditemukan.', 404);
+        }
+
+        $stokSebelum = (float) $bahan['jumlah_stok'];
+        $jumlah      = (float) $data['jumlah'];
+        $stokSesudah = $stokSebelum + $jumlah;
+        $totalBiaya  = (float) ($data['total_biaya'] ?? 0);
+        $supplier    = trim((string) ($data['supplier'] ?? ''));
+        $ketTambahan = trim((string) ($data['keterangan'] ?? ''));
+
+        $db->transStart();
+        $db->table('stok_bahan')->where('id_bahan', $bahan['id_bahan'])->update([
+            'jumlah_stok' => $stokSesudah,
+        ]);
+
+        $idPengeluaran = null;
+        if ($totalBiaya > 0) {
+            $ketPengeluaran = "Pembelian {$bahan['nama_bahan']} ({$jumlah} {$bahan['satuan']})"
+                . ($supplier !== '' ? " - {$supplier}" : '');
+            $db->table('pengeluaran')->insert([
+                'dicatat_oleh'        => $this->pengguna()['id_pengguna'],
+                'tanggal_pengeluaran' => date('Y-m-d'),
+                'kategori'            => 'Pembelian Bahan Baku',
+                'keterangan'          => $ketPengeluaran,
+                'nominal'             => $totalBiaya,
+            ]);
+            $idPengeluaran = (int) $db->insertID();
+        }
+
+        $ketRiwayat = 'Pembelian bahan'
+            . ($supplier !== '' ? " dari {$supplier}" : '')
+            . ($ketTambahan !== '' ? ": {$ketTambahan}" : '');
+
+        $db->table('riwayat_stok')->insert([
+            'id_bahan'         => $bahan['id_bahan'],
+            'id_pengeluaran'   => $idPengeluaran,
+            'dicatat_oleh'     => $this->pengguna()['id_pengguna'],
+            'jenis_mutasi'     => 'Masuk',
+            'jumlah_perubahan' => $jumlah,
+            'stok_sebelum'     => $stokSebelum,
+            'stok_sesudah'     => $stokSesudah,
+            'keterangan'       => $ketRiwayat,
+            'waktu_mutasi'     => date('Y-m-d H:i:s'),
+        ]);
+        $db->transComplete();
+
+        return $this->ok([
+            'id_bahan'     => (int) $bahan['id_bahan'],
+            'stok_sebelum' => $stokSebelum,
+            'stok_sesudah' => $stokSesudah,
+        ], 'Pembelian bahan berhasil dicatat', 201);
+    }
+
+    /**
+     * POST /api/stok-bahan/penyesuaian (Khusus OWNER, FR-66, FR-67)
+     * Keterangan wajib diisi pada setiap penyesuaian manual.
+     */
+    public function penyesuaian()
+    {
+        if (! $this->bolehKelola()) {
+            return $this->gagal('Hanya Owner yang dapat melakukan penyesuaian stok.', 403);
+        }
+
+        $data = $this->input();
+        $rules = [
+            'id_bahan'   => 'required|is_natural_no_zero',
+            'tipe'       => 'required|in_list[SISA_PRODUKSI,KELEBIHAN_PEMAKAIAN]',
+            'jumlah'     => 'required|decimal|greater_than[0]',
+            'keterangan' => 'required|min_length[3]|max_length[500]',
+        ];
+        if (! $this->validateData($data, $rules)) {
+            return $this->gagal('Data penyesuaian tidak valid. Keterangan wajib diisi.', 422, $this->validator->getErrors());
+        }
+
+        $db = db_connect();
+        $bahan = $db->table('stok_bahan')->where('id_bahan', $data['id_bahan'])->get()->getRowArray();
+        if (! $bahan) {
+            return $this->gagal('Bahan baku tidak ditemukan.', 404);
+        }
+
+        $stokSebelum = (float) $bahan['jumlah_stok'];
+        $jumlah      = (float) $data['jumlah'];
+        $isTambah    = $data['tipe'] === 'SISA_PRODUKSI';
+        $stokSesudah = $isTambah ? ($stokSebelum + $jumlah) : max(0, $stokSebelum - $jumlah);
+        $jenisMutasi = $isTambah ? 'Masuk' : 'Keluar';
+
+        $db->transStart();
+        $db->table('stok_bahan')->where('id_bahan', $bahan['id_bahan'])->update([
+            'jumlah_stok' => $stokSesudah,
+        ]);
+
+        $db->table('riwayat_stok')->insert([
+            'id_bahan'         => $bahan['id_bahan'],
+            'dicatat_oleh'     => $this->pengguna()['id_pengguna'],
+            'jenis_mutasi'     => $jenisMutasi,
+            'jumlah_perubahan' => $jumlah,
+            'stok_sebelum'     => $stokSebelum,
+            'stok_sesudah'     => $stokSesudah,
+            'keterangan'       => "[{$data['tipe']}] " . trim((string) $data['keterangan']),
+            'waktu_mutasi'     => date('Y-m-d H:i:s'),
+        ]);
+        $db->transComplete();
+
+        return $this->ok([
+            'id_bahan'     => (int) $bahan['id_bahan'],
+            'stok_sebelum' => $stokSebelum,
+            'stok_sesudah' => $stokSesudah,
+        ], 'Penyesuaian stok berhasil disimpan', 201);
+    }
+
+    /**
+     * POST /api/stok-bahan/opname (Khusus OWNER, FR-67, FR-70)
+     * Menerima { items: [ { id_bahan, stok_nyata, keterangan } ] }
+     */
+    public function opname()
+    {
+        if (! $this->bolehKelola()) {
+            return $this->gagal('Hanya Owner yang dapat melakukan stock opname.', 403);
+        }
+
+        $data  = $this->input();
+        $items = $data['items'] ?? null;
+        if (! is_array($items) || empty($items)) {
+            return $this->gagal('Daftar item stock opname wajib diisi.', 422);
+        }
+
+        $db     = db_connect();
+        $hasil  = [];
+        $now    = date('Y-m-d H:i:s');
+        $userId = $this->pengguna()['id_pengguna'];
+
+        $db->transStart();
+        foreach ($items as $item) {
+            $idBahan   = (int) ($item['id_bahan'] ?? 0);
+            $stokNyata = isset($item['stok_nyata']) ? (float) $item['stok_nyata'] : -1;
+            $ket       = trim((string) ($item['keterangan'] ?? ''));
+
+            if ($idBahan <= 0 || $stokNyata < 0) {
+                continue;
+            }
+
+            $bahan = $db->table('stok_bahan')->where('id_bahan', $idBahan)->get()->getRowArray();
+            if (! $bahan) {
+                continue;
+            }
+
+            $stokSistem = (float) $bahan['jumlah_stok'];
+            $selisih    = $stokNyata - $stokSistem;
+
+            if (abs($selisih) > 0.0001 && $ket === '') {
+                $db->transRollback();
+                return $this->gagal("Keterangan wajib diisi untuk {$bahan['nama_bahan']} karena terdapat selisih stok.", 422);
+            }
+
+            $db->table('stok_bahan')->where('id_bahan', $idBahan)->update([
+                'jumlah_stok' => $stokNyata,
+            ]);
+
+            $db->table('riwayat_stok')->insert([
+                'id_bahan'         => $idBahan,
+                'dicatat_oleh'     => $userId,
+                'jenis_mutasi'     => 'Penyesuaian',
+                'jumlah_perubahan' => abs($selisih),
+                'stok_sebelum'     => $stokSistem,
+                'stok_sesudah'     => $stokNyata,
+                'stok_nyata'       => $stokNyata,
+                'selisih'          => $selisih,
+                'keterangan'       => $ket !== '' ? $ket : 'Stock opname (sesuai sistem)',
+                'waktu_mutasi'     => $now,
+            ]);
+
+            $hasil[] = [
+                'id_bahan'    => $idBahan,
+                'nama_bahan'  => $bahan['nama_bahan'],
+                'stok_sistem' => $stokSistem,
+                'stok_nyata'  => $stokNyata,
+                'selisih'     => $selisih,
+            ];
+        }
+        $db->transComplete();
+
+        if (empty($hasil)) {
+            return $this->gagal('Tidak ada item opname yang valid untuk diproses.', 422);
+        }
+
+        return $this->ok($hasil, 'Stock opname berhasil disimpan', 201);
     }
 }

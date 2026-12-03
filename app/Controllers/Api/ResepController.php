@@ -79,6 +79,8 @@ class ResepController extends BaseApiController
         $rules = [
             'id_produk'         => 'permit_empty|is_natural_no_zero',
             'nama_resep'        => 'required|max_length[100]',
+            'hasil_jadi'        => 'permit_empty|decimal|greater_than[0]',
+            'satuan_hasil'      => 'permit_empty|max_length[50]',
             'langkah_pembuatan' => 'permit_empty',
         ];
         if (! $this->validateData($data, $rules)) {
@@ -97,6 +99,8 @@ class ResepController extends BaseApiController
         $db->table('resep')->insert([
             'id_produk'         => $data['id_produk'] ?? null,
             'nama_resep'        => $data['nama_resep'],
+            'hasil_jadi'        => $data['hasil_jadi'] ?? 1,
+            'satuan_hasil'      => $data['satuan_hasil'] ?? 'Pcs',
             'langkah_pembuatan' => $data['langkah_pembuatan'] ?? null,
         ]);
         $idResep = (int) $db->insertID();
@@ -134,6 +138,8 @@ class ResepController extends BaseApiController
         $rules = [
             'id_produk'         => 'permit_empty|is_natural_no_zero',
             'nama_resep'        => 'required|max_length[100]',
+            'hasil_jadi'        => 'permit_empty|decimal|greater_than[0]',
+            'satuan_hasil'      => 'permit_empty|max_length[50]',
             'langkah_pembuatan' => 'permit_empty',
         ];
         if (! $this->validateData($data, $rules)) {
@@ -144,6 +150,8 @@ class ResepController extends BaseApiController
         $db->table('resep')->where('id_resep', $id)->update([
             'id_produk'         => $data['id_produk'] ?? null,
             'nama_resep'        => $data['nama_resep'],
+            'hasil_jadi'        => $data['hasil_jadi'] ?? 1,
+            'satuan_hasil'      => $data['satuan_hasil'] ?? 'Pcs',
             'langkah_pembuatan' => $data['langkah_pembuatan'] ?? null,
         ]);
 

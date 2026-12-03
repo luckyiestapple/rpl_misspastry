@@ -21,13 +21,13 @@ class OrderTrackingStepper extends StatelessWidget {
     final currentIndex = statuses.indexOf(currentStatus);
 
     final descriptions = <String, String>{
-      'Menunggu Konfirmasi': 'Pesanan diterima dan menunggu konfirmasi toko.',
-      'Dibayar': 'Pembayaran terverifikasi, masuk antrean dapur H-1.',
+      'Pesanan Diterima': 'Pesanan diterima oleh toko.',
+      'Menunggu Produksi': 'Pembayaran lunas, menunggu jadwal produksi (H-1).',
       'Dalam Produksi': 'Kue sedang diproses dan dipanggang di dapur.',
-      'Siap Diambil/Dikirim': deliveryMethod == 'Ambil di Toko'
-          ? 'Kue sudah siap diambil di outlet Miss Pastry.'
-          : 'Kue sudah dikemas dan sedang dikirim kurir.',
-      'Selesai': 'Pesanan telah diterima pelanggan dengan baik.',
+      'Pesanan Siap': 'Produksi selesai, dikemas & siap diambil kurir.',
+      'Kurir Dipesan': 'Customer telah memesan kurir untuk penjemputan.',
+      'Dalam Pengiriman': 'Kurir sedang mengantarkan pesanan ke tujuan.',
+      'Selesai': 'Pesanan telah dikonfirmasi diterima oleh Customer.',
     };
 
     return Column(
