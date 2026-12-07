@@ -11,52 +11,52 @@ class DummyDataStore extends ChangeNotifier {
     {
       'name': 'Eclair',
       'desc': 'Kue sus lembut dengan topping cokelat bergaris.',
-      'image': 'assets/images/cake_tray_1.jpg',
+      'image': 'assets/images/eclair.jpeg',
     },
     {
       'name': 'Risoles',
       'desc': 'Risoles gurih renyah berisi ragout / isian lezat.',
-      'image': 'assets/images/nampan_pie_nenas.jpg',
+      'image': 'assets/images/risoles.jpeg',
     },
     {
       'name': 'Minirollcake Mocca',
       'desc': 'Roll cake mini rasa mocca bergaris krim putih.',
-      'image': 'assets/images/nampan_besar.jpg',
+      'image': 'assets/images/minirollcakemocca.jpeg',
     },
     {
       'name': 'Minitart Mocca',
       'desc': 'Tart mini lembut dengan krim mocca klasik.',
-      'image': 'assets/images/cake_tray_1.jpg',
+      'image': 'assets/images/minitart.jpeg',
     },
     {
       'name': 'Pie Buah',
       'desc': 'Pie renyah berisi vla dan buah stroberi, kiwi, serta anggur.',
-      'image': 'assets/images/nampan_sedang.jpg',
+      'image': 'assets/images/piebuah.jpeg',
     },
     {
       'name': 'Pie Nenas',
       'desc': 'Pie renyah dengan isian selai nanas manis dan kismis.',
-      'image': 'assets/images/nampan_pie_nenas.jpg',
+      'image': 'assets/images/pienanas.jpeg',
     },
     {
       'name': 'Lapis Kanji',
       'desc': 'Kue lapis pandan hijau-putih kenyal dengan daun pandan.',
-      'image': 'assets/images/lapis_kanji.jpg',
+      'image': 'assets/images/lapiskanji.jpeg',
     },
     {
       'name': 'Chic Samosa',
       'desc': 'Samosa renyah berbentuk segitiga kuning isi ayam gurih.',
-      'image': 'assets/images/snackbox_samosa.jpg',
+      'image': 'assets/images/chicsamosa.jpeg',
     },
     {
       'name': 'Lemper',
       'desc': 'Ketan pulen isi ayam suwir berbalut daun pandan.',
-      'image': 'assets/images/snackbox_4.jpg',
+      'image': 'assets/images/lemper.jpeg',
     },
     {
       'name': 'Pudding Oreo',
       'desc': 'Puding susu lembut bertabur remahan Oreo dan cokelat.',
-      'image': 'assets/images/pudding_oreo.jpg',
+      'image': 'assets/images/puddingoreo.jpeg',
     },
   ];
 
@@ -123,6 +123,36 @@ class DummyDataStore extends ChangeNotifier {
     final name = (product['name'] ?? '').toString().toLowerCase();
     final cat = (product['category'] ?? '').toString().toLowerCase();
 
+    if (name.contains('eclair')) {
+      return 'assets/images/eclair.jpeg';
+    }
+    if (name.contains('risol')) {
+      return 'assets/images/risoles.jpeg';
+    }
+    if (name.contains('miniroll') || name.contains('rollcake') || name.contains('roll cake')) {
+      return 'assets/images/minirollcakemocca.jpeg';
+    }
+    if (name.contains('minitart') || name.contains('mini tart')) {
+      return 'assets/images/minitart.jpeg';
+    }
+    if (name.contains('pie buah')) {
+      return 'assets/images/piebuah.jpeg';
+    }
+    if (name.contains('pie nenas') || name.contains('pie nanas')) {
+      return 'assets/images/pienanas.jpeg';
+    }
+    if (name.contains('lapis')) {
+      return 'assets/images/lapiskanji.jpeg';
+    }
+    if (name.contains('samosa')) {
+      return 'assets/images/chicsamosa.jpeg';
+    }
+    if (name.contains('lemper')) {
+      return 'assets/images/lemper.jpeg';
+    }
+    if (name.contains('pudding') || name.contains('oreo')) {
+      return 'assets/images/puddingoreo.jpeg';
+    }
     if (name.contains('nampan') && name.contains('besar')) {
       return 'assets/images/nampan_besar.jpg';
     }
@@ -136,12 +166,6 @@ class DummyDataStore extends ChangeNotifier {
       if (name.contains('2')) return 'assets/images/snackbox_2_3.jpg';
       if (name.contains('3')) return 'assets/images/snackbox_samosa.jpg';
       return 'assets/images/snackbox_4.jpg';
-    }
-    if (name.contains('pudding') || name.contains('oreo')) {
-      return 'assets/images/pudding_oreo.jpg';
-    }
-    if (name.contains('lapis')) {
-      return 'assets/images/lapis_kanji.jpg';
     }
     return 'assets/images/cake_tray_2.jpg';
   }
@@ -260,6 +284,15 @@ class DummyDataStore extends ChangeNotifier {
     final role = (user['role'] ?? '').toString().toUpperCase();
     if (role == 'OWNER') return true;
     return role == 'ANAK_OWNER' && user['izin_lihat_resep'] == true;
+  }
+
+  bool get canManageWaste {
+    final user = ApiService.currentUser;
+    if (user == null) return false;
+    final role = (user['role'] ?? '').toString().toUpperCase();
+    if (role == 'OWNER') return true;
+    return role == 'ANAK_OWNER' &&
+        (user['izin_kelola_stok'] == true || user['izin_kelola_stok'] == 1);
   }
 
   void startAutoRefresh({Duration interval = const Duration(seconds: 5)}) {
@@ -1096,21 +1129,30 @@ class DummyDataStore extends ChangeNotifier {
     required double jumlahStok,
     required String satuan,
   }) async {
-    final res = await ApiService.post('/stok-bahan', {
-      'nama_bahan': namaBahan,
-      'jumlah_stok': jumlahStok,
-      'satuan': satuan,
-    });
-    if (res is Map && res['status'] == true) {
-      await fetchIngredients();
-      await fetchStockHistory();
-      notifyListeners();
-      return {'success': true, 'message': res['message'] ?? 'Bahan ditambahkan'};
+    try {
+      final res = await ApiService.post('/stok-bahan', {
+        'nama_bahan': namaBahan,
+        'jumlah_stok': jumlahStok.toString(),
+        'satuan': satuan,
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchIngredients();
+        await fetchStockHistory();
+        notifyListeners();
+        return {
+          'success': true,
+          'message': res['message'] ?? 'Bahan ditambahkan'
+        };
+      }
+      String msg =
+          (res is Map ? res['message']?.toString() : null) ?? 'Gagal menambah bahan';
+      if (res is Map && res['errors'] is Map && (res['errors'] as Map).isNotEmpty) {
+        msg = (res['errors'] as Map).values.first.toString();
+      }
+      return {'success': false, 'message': msg};
+    } catch (e) {
+      return {'success': false, 'message': 'Gagal terhubung ke server ($e)'};
     }
-    return {
-      'success': false,
-      'message': (res is Map ? res['message'] : null) ?? 'Gagal menambah bahan'
-    };
   }
 
   Future<Map<String, dynamic>> recordPurchase({
@@ -1183,6 +1225,37 @@ class DummyDataStore extends ChangeNotifier {
     return {
       'success': false,
       'message': (res is Map ? res['message'] : null) ?? 'Gagal menyesuaikan stok'
+    };
+  }
+
+  Future<Map<String, dynamic>> recordFailedProduction({
+    int? idProduksi,
+    int? idProduk,
+    required String namaKue,
+    required double jumlahGagal,
+    String satuan = 'pcs',
+    required String keterangan,
+  }) async {
+    final res = await ApiService.post('/produksi/gagal', {
+      'id_produksi': ?idProduksi,
+      'id_produk': ?idProduk,
+      'nama_kue': namaKue,
+      'jumlah_gagal': jumlahGagal,
+      'satuan': satuan,
+      'keterangan': keterangan,
+    });
+    if (res is Map && res['status'] == true) {
+      await fetchStockHistory();
+      notifyListeners();
+      return {
+        'success': true,
+        'message': res['message'] ?? 'Log kue gagal produksi dicatat.',
+      };
+    }
+    return {
+      'success': false,
+      'message':
+          (res is Map ? res['message'] : null) ?? 'Gagal mencatat kegagalan produksi',
     };
   }
 

@@ -9,6 +9,7 @@ import '../../services/dummy_data_store.dart';
 import '../../widgets/order_tracking_stepper.dart';
 import '../../widgets/pastry_ui.dart';
 import '../auth/login_screen.dart';
+import 'cake_tray_order_screen.dart';
 import 'nampan_order_screen.dart';
 import 'semua_kue_screen.dart';
 import 'snack_box_order_screen.dart';
@@ -1178,13 +1179,13 @@ class _CustomerHomeState extends State<CustomerHome> {
           const SizedBox(height: 12),
           _buildOrderTypeCard(
             title: 'Cake Tray',
-            subtitle: 'Aneka kue dalam tray',
-            badgeText: 'Lihat pilihan',
+            subtitle: 'Kecil ±15 pcs\nBesar ±30 pcs',
+            badgeText: 'Pilih hingga 4 macam',
             imagePath: 'assets/images/cake_tray_1.jpg',
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const SemuaKueScreen(initialCategory: 'Semua'),
+                builder: (_) => const CakeTrayOrderScreen(),
               ),
             ),
           ),

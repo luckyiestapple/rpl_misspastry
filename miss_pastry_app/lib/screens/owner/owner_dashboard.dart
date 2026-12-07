@@ -1434,6 +1434,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             decoration:
                                 const InputDecoration(labelText: 'Nama Bahan'),
                           ),
+                          const SizedBox(height: 10),
                           TextField(
                             controller: stokCtrl,
                             keyboardType: const TextInputType.numberWithOptions(
@@ -1441,6 +1442,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             decoration:
                                 const InputDecoration(labelText: 'Stok Awal'),
                           ),
+                          const SizedBox(height: 10),
                           TextField(
                             controller: satCtrl,
                             decoration: const InputDecoration(
@@ -1454,22 +1456,35 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           child: const Text('Batal'),
                         ),
                         ElevatedButton(
-                          onPressed: () => Navigator.pop(dCtx, true),
+                          onPressed: () {
+                            if (namaCtrl.text.trim().isEmpty) {
+                              ScaffoldMessenger.of(dCtx).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Nama bahan wajib diisi.'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                              return;
+                            }
+                            Navigator.pop(dCtx, true);
+                          },
                           child: const Text('Simpan'),
                         ),
                       ],
                     ),
                   );
                   if (ok == true && namaCtrl.text.trim().isNotEmpty) {
+                    final parsedStok = double.tryParse(
+                            stokCtrl.text.trim().replaceAll(',', '.')) ??
+                        0.0;
                     final res = await _store.addIngredient(
                       namaBahan: namaCtrl.text.trim(),
-                      jumlahStok:
-                          double.tryParse(stokCtrl.text.trim()) ?? 0.0,
+                      jumlahStok: parsedStok < 0 ? 0.0 : parsedStok,
                       satuan: satCtrl.text.trim().isEmpty
                           ? 'kg'
                           : satCtrl.text.trim(),
                     );
-                    if (!mounted) return;
+                    if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(res['message'] ?? 'Bahan ditambahkan'),

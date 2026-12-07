@@ -268,4 +268,70 @@ class ProduksiController extends BaseApiController
 
         return $this->ok(null, 'Data kerja produksi harian berhasil direset tanpa menghapus riwayat.');
     }
+
+    /**
+     * POST /api/produksi/gagal (Owner & Anak Owner berizin)
+     * Mencatat kue gagal produksi tanpa memotong ulang stok_bahan mentah.
+     */
+    public function catatGagal()
+    {
+        $user = $this->pengguna();
+        $boleh = $user['role'] === 'OWNER'
+            || ($user['role'] === 'ANAK_OWNER' && (int) ($user['izin_kelola_stok'] ?? 0) === 1);
+
+        if (! $boleh) {
+            return $this->gagal('Akses ditolak. Anda tidak memiliki izin mencatat kegagalan produksi.', 403);
+        }
+
+        date_default_timezone_set('Asia/Jakarta');
+
+        $data = $this->input();
+        $rules = [
+            'id_produksi'  => 'permit_empty|is_natural_no_zero',
+            'id_produk'    => 'permit_empty|is_natural_no_zero',
+            'nama_kue'     => 'required|max_length[150]',
+            'jumlah_gagal' => 'required|decimal|greater_than[0]',
+            'satuan'       => 'permit_empty|max_length[30]',
+            'keterangan'   => 'required|min_length[3]|max_length[500]',
+        ];
+        if (! $this->validateData($data, $rules)) {
+            return $this->gagal('Data kegagalan produksi tidak valid. Keterangan wajib diisi.', 422, $this->validator->getErrors());
+        }
+
+        $db = db_connect();
+        if (! $db->tableExists('log_gagal_produksi')) {
+            $db->query("
+                CREATE TABLE `log_gagal_produksi` (
+                    `id_log` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `id_produksi` INT UNSIGNED NULL,
+                    `id_produk` INT UNSIGNED NULL,
+                    `nama_kue` VARCHAR(150) NOT NULL,
+                    `jumlah_gagal` DECIMAL(10,2) NOT NULL,
+                    `satuan` VARCHAR(30) NOT NULL DEFAULT 'pcs',
+                    `keterangan` VARCHAR(500) NOT NULL,
+                    `dicatat_oleh` INT UNSIGNED NOT NULL,
+                    `waktu_catat` DATETIME NOT NULL,
+                    PRIMARY KEY (`id_log`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+        }
+
+        $waktu = date('Y-m-d H:i:s');
+        $db->table('log_gagal_produksi')->insert([
+            'id_produksi'  => ! empty($data['id_produksi']) ? (int) $data['id_produksi'] : null,
+            'id_produk'    => ! empty($data['id_produk']) ? (int) $data['id_produk'] : null,
+            'nama_kue'     => trim((string) $data['nama_kue']),
+            'jumlah_gagal' => (float) $data['jumlah_gagal'],
+            'satuan'       => ! empty($data['satuan']) ? trim((string) $data['satuan']) : 'pcs',
+            'keterangan'   => trim((string) $data['keterangan']),
+            'dicatat_oleh' => (int) $user['id_pengguna'],
+            'waktu_catat'  => $waktu,
+        ]);
+
+        return $this->ok([
+            'id_log'      => (int) $db->insertID(),
+            'nama_kue'    => trim((string) $data['nama_kue']),
+            'waktu_catat' => $waktu,
+        ], 'Log kue gagal produksi dicatat tanpa memotong stok bahan baku.', 201);
+    }
 }

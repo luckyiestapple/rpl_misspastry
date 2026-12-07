@@ -50,9 +50,10 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
         $routes->post('komplain', 'KomplainController::create');
         $routes->put('komplain/(:num)', 'KomplainController::update/$1');
 
-        // Stok Bahan Baku (Lihat: Owner & Anak Owner; Kelola: Khusus Owner)
+        // Stok Bahan Baku (Lihat: Owner & Anak Owner; Penyesuaian: Owner / Anak Owner berizin)
         $routes->get('stok-bahan', 'StokBahanController::index');
         $routes->get('stok-bahan/riwayat', 'StokBahanController::riwayat');
+        $routes->post('stok-bahan/penyesuaian', 'StokBahanController::penyesuaian');
 
         // Resep (Lihat: Owner & Anak Owner berizin; Kelola: Owner)
         $routes->get('resep', 'ResepController::index');
@@ -63,6 +64,7 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
         $routes->get('produksi/(:num)', 'ProduksiController::show/$1');
         $routes->post('produksi', 'ProduksiController::create');
         $routes->put('produksi/(:num)', 'ProduksiController::update/$1');
+        $routes->post('produksi/gagal', 'ProduksiController::catatGagal');
         $routes->post('produksi/reset-harian', 'ProduksiController::resetHarian');
 
         // Keuangan / Pengeluaran (Lihat: Owner & Anak Owner berizin; Catat/Kelola: Khusus Owner)
@@ -78,7 +80,6 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
             $routes->put('stok-bahan/(:num)', 'StokBahanController::update/$1');
             $routes->delete('stok-bahan/(:num)', 'StokBahanController::delete/$1');
             $routes->post('stok-bahan/pembelian', 'StokBahanController::pembelian');
-            $routes->post('stok-bahan/penyesuaian', 'StokBahanController::penyesuaian');
             $routes->post('stok-bahan/opname', 'StokBahanController::opname');
 
             $routes->post('pengeluaran', 'PengeluaranController::create');

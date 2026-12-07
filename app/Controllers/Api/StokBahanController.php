@@ -11,7 +11,11 @@ class StokBahanController extends BaseApiController
 
     private function bolehKelola(): bool
     {
-        return $this->pengguna()['role'] === 'OWNER';
+        $user = $this->pengguna();
+        if ($user['role'] === 'OWNER') {
+            return true;
+        }
+        return $user['role'] === 'ANAK_OWNER' && (int) ($user['izin_kelola_stok'] ?? 0) === 1;
     }
 
     /** GET /api/stok-bahan */
@@ -36,7 +40,8 @@ class StokBahanController extends BaseApiController
             return $this->gagal('Akses ditolak.', 403);
         }
 
-        $data = db_connect()->table('riwayat_stok rs')
+        $db = db_connect();
+        $data = $db->table('riwayat_stok rs')
             ->select('rs.*, sb.nama_bahan, sb.satuan, u.nama AS dicatat_oleh_nama')
             ->join('stok_bahan sb', 'sb.id_bahan = rs.id_bahan')
             ->join('pengguna u', 'u.id_pengguna = rs.dicatat_oleh')
@@ -44,6 +49,17 @@ class StokBahanController extends BaseApiController
             ->orderBy('rs.id_riwayat_stok', 'DESC')
             ->get()
             ->getResultArray();
+
+        if ($db->tableExists('log_gagal_produksi')) {
+            $gagal = $db->table('log_gagal_produksi lg')
+                ->select("lg.id_log AS id_riwayat_stok, NULL AS id_bahan, lg.id_produksi, lg.id_produk, lg.nama_kue AS nama_bahan, lg.jumlah_gagal AS jumlah_perubahan, lg.satuan, 'Gagal Produksi' AS jenis_mutasi, lg.keterangan, u.nama AS dicatat_oleh_nama, lg.waktu_catat AS waktu_mutasi")
+                ->join('pengguna u', 'u.id_pengguna = lg.dicatat_oleh', 'left')
+                ->orderBy('lg.waktu_catat', 'DESC')
+                ->get()
+                ->getResultArray();
+            $data = array_merge($data, $gagal);
+            usort($data, static fn ($a, $b) => strcmp((string) ($b['waktu_mutasi'] ?? ''), (string) ($a['waktu_mutasi'] ?? '')));
+        }
 
         return $this->ok($data);
     }
@@ -222,19 +238,21 @@ class StokBahanController extends BaseApiController
     }
 
     /**
-     * POST /api/stok-bahan/penyesuaian (Khusus OWNER, FR-66, FR-67)
-     * Keterangan wajib diisi pada setiap penyesuaian manual.
+     * POST /api/stok-bahan/penyesuaian (Owner & Anak Owner berizin, FR-66, FR-67)
+     * Keterangan wajib diisi pada setiap penyesuaian bahan rusak/terbuang.
      */
     public function penyesuaian()
     {
         if (! $this->bolehKelola()) {
-            return $this->gagal('Hanya Owner yang dapat melakukan penyesuaian stok.', 403);
+            return $this->gagal('Akses ditolak. Anda tidak memiliki izin melakukan penyesuaian stok.', 403);
         }
+
+        date_default_timezone_set('Asia/Jakarta');
 
         $data = $this->input();
         $rules = [
             'id_bahan'   => 'required|is_natural_no_zero',
-            'tipe'       => 'required|in_list[SISA_PRODUKSI,KELEBIHAN_PEMAKAIAN]',
+            'tipe'       => 'permit_empty|in_list[SISA_PRODUKSI,KELEBIHAN_PEMAKAIAN]',
             'jumlah'     => 'required|decimal|greater_than[0]',
             'keterangan' => 'required|min_length[3]|max_length[500]',
         ];
@@ -250,9 +268,14 @@ class StokBahanController extends BaseApiController
 
         $stokSebelum = (float) $bahan['jumlah_stok'];
         $jumlah      = (float) $data['jumlah'];
-        $isTambah    = $data['tipe'] === 'SISA_PRODUKSI';
+        $tipe        = $data['tipe'] ?? 'KELEBIHAN_PEMAKAIAN';
+        $isTambah    = $tipe === 'SISA_PRODUKSI';
+
+        if (! $isTambah && $jumlah > $stokSebelum) {
+            return $this->gagal("Jumlah terbuang ({$jumlah} {$bahan['satuan']}) melebihi stok tersedia ({$stokSebelum} {$bahan['satuan']}).", 422);
+        }
+
         $stokSesudah = $isTambah ? ($stokSebelum + $jumlah) : max(0, $stokSebelum - $jumlah);
-        $jenisMutasi = $isTambah ? 'Masuk' : 'Keluar';
 
         $db->transStart();
         $db->table('stok_bahan')->where('id_bahan', $bahan['id_bahan'])->update([
@@ -262,11 +285,11 @@ class StokBahanController extends BaseApiController
         $db->table('riwayat_stok')->insert([
             'id_bahan'         => $bahan['id_bahan'],
             'dicatat_oleh'     => $this->pengguna()['id_pengguna'],
-            'jenis_mutasi'     => $jenisMutasi,
+            'jenis_mutasi'     => 'Penyesuaian',
             'jumlah_perubahan' => $jumlah,
             'stok_sebelum'     => $stokSebelum,
             'stok_sesudah'     => $stokSesudah,
-            'keterangan'       => "[{$data['tipe']}] " . trim((string) $data['keterangan']),
+            'keterangan'       => trim((string) $data['keterangan']),
             'waktu_mutasi'     => date('Y-m-d H:i:s'),
         ]);
         $db->transComplete();

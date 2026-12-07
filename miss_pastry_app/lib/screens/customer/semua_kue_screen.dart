@@ -24,33 +24,6 @@ class _SemuaKueScreenState extends State<SemuaKueScreen> {
     _selectedCategory = widget.initialCategory;
   }
 
-  String _assetForProduct(Map<String, dynamic> p) {
-    final name = (p['name'] ?? '').toString().toLowerCase();
-    final cat = (p['category'] ?? '').toString().toLowerCase();
-    if (name.contains('oreo') || cat.contains('pudding')) {
-      return 'assets/images/pudding_oreo.jpg';
-    }
-    if (name.contains('lapis') || name.contains('pandan')) {
-      return 'assets/images/lapis_kanji.jpg';
-    }
-    if (name.contains('samosa')) {
-      return 'assets/images/snackbox_samosa.jpg';
-    }
-    if (name.contains('nampan') && name.contains('besar')) {
-      return 'assets/images/nampan_besar.jpg';
-    }
-    if (name.contains('nampan')) {
-      return 'assets/images/nampan_sedang.jpg';
-    }
-    if (name.contains('snack')) {
-      return 'assets/images/snackbox_2_3.jpg';
-    }
-    if (name.contains('pie')) {
-      return 'assets/images/nampan_pie_nenas.jpg';
-    }
-    return 'assets/images/cake_tray_1.jpg';
-  }
-
   Future<void> _quickAdd(Map<String, dynamic> product) async {
     final res = await _store.addToCart(product, jumlah: 1);
     if (!mounted) return;
@@ -218,7 +191,8 @@ class _SemuaKueScreenState extends State<SemuaKueScreen> {
                             final p = filtered[index];
                             final id = (p['id'] ?? '').toString();
                             final isFav = _store.isFavorite(id);
-                            final assetPath = _assetForProduct(p);
+                            final assetPath =
+                                DummyDataStore.resolveProductAsset(p);
                             final fotoUrl = (p['fotoUrl'] ?? '').toString();
 
                             return GestureDetector(
