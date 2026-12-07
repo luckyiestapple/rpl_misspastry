@@ -42,7 +42,14 @@ class ApiService {
         }),
       );
 
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final decoded = _decodeResponse(response);
+      if (decoded is! Map<String, dynamic>) {
+        return {
+          'success': false,
+          'message': 'Respons server tidak valid (${response.statusCode}).',
+        };
+      }
+      final body = decoded;
       if (response.statusCode == 200 && body['status'] == true) {
         final data = body['data'] as Map<String, dynamic>;
         _token = data['token']?.toString();
@@ -89,7 +96,14 @@ class ApiService {
           'alamat_kontak': alamatKontak,
         }),
       );
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final decoded = _decodeResponse(response);
+      if (decoded is! Map<String, dynamic>) {
+        return {
+          'success': false,
+          'message': 'Respons server tidak valid (${response.statusCode}).',
+        };
+      }
+      final body = decoded;
       if ((response.statusCode == 200 || response.statusCode == 201) &&
           body['status'] == true) {
         return {
