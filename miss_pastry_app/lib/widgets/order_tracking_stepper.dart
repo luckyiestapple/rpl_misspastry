@@ -24,7 +24,7 @@ class OrderTrackingStepper extends StatelessWidget {
       'Pesanan Diterima': 'Pesanan diterima oleh toko.',
       'Menunggu Produksi': 'Pembayaran lunas, menunggu jadwal produksi (H-1).',
       'Dalam Produksi': 'Kue sedang diproses dan dipanggang di dapur.',
-      'Pesanan Siap': 'Produksi selesai, dikemas & siap diambil kurir.',
+      'Pesanan Siap': 'Pesanan selesai dibuat! Berikan kode antrian ke driver untuk penjemputan.',
       'Kurir Dipesan': 'Customer telah memesan kurir untuk penjemputan.',
       'Dalam Pengiriman': 'Kurir sedang mengantarkan pesanan ke tujuan.',
       'Selesai': 'Pesanan telah dikonfirmasi diterima oleh Customer.',

@@ -15,16 +15,22 @@ class AnakOwnerDashboard extends StatefulWidget {
 class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
   final DummyDataStore _store = DummyDataStore.instance;
   int _selectedIndex = 0;
+  final TextEditingController _queueCodeController = TextEditingController();
+  final TextEditingController _driverNameController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _store.addListener(_onStoreChanged);
+    _store.startAutoRefresh();
   }
 
   @override
   void dispose() {
+    _store.stopAutoRefresh();
     _store.removeListener(_onStoreChanged);
+    _queueCodeController.dispose();
+    _driverNameController.dispose();
     super.dispose();
   }
 
@@ -514,6 +520,109 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
     );
   }
 
+  Future<void> _submitQuickQueueVerification() async {
+    final kode = _queueCodeController.text.trim();
+    if (kode.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Masukkan kode antrian pesanan dari driver.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+    final res = await _store.confirmQueueCodeByDriver(
+      kodeAntrian: kode,
+      namaKurir: _driverNameController.text.trim(),
+    );
+    if (!mounted) return;
+    if (res['success'] == true) {
+      _queueCodeController.clear();
+      _driverNameController.clear();
+      setState(() {});
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message'] ?? 'Kode antrian dikonfirmasi.'),
+        backgroundColor: res['success'] == true ? Colors.green : Colors.red,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  Future<void> _showConfirmQueueDialog(Map<String, dynamic> order) async {
+    final kodeCtrl = TextEditingController();
+    final driverCtrl = TextEditingController();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Konfirmasi Kode Antrian Driver',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${order['id']} • ${order['customerName']}',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            Text(
+              '${order['qty']}x ${order['productName']}',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: kodeCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Masukkan Kode Antrian dari Driver',
+                hintText: 'Contoh: ANT-005 atau 5',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: driverCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nama Driver / Kurir (Opsional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Konfirmasi',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+    final res = await _store.confirmQueueCodeByDriver(
+      kodeAntrian: kodeCtrl.text.trim(),
+      orderId: order['id'] as String,
+      namaKurir: driverCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message'] ?? 'Kode antrian dikonfirmasi.'),
+        backgroundColor: res['success'] == true ? Colors.green : Colors.red,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -533,6 +642,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
           IconButton(
             icon: const Icon(Icons.logout, color: AppColors.textBrown),
             onPressed: () async {
+              _store.stopAutoRefresh();
               await ApiService.logout();
               if (!context.mounted) return;
               Navigator.pushAndRemoveUntil(
@@ -580,6 +690,10 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
             o['status'] == 'Dibayar' ||
             o['status'] == 'Menunggu Konfirmasi' ||
             o['status'] == 'Dalam Produksi')
+        .toList();
+    final readyForDriverOrders = _store.orders
+        .where((o) =>
+            o['status'] == 'Pesanan Siap' || o['status'] == 'Kurir Dipesan')
         .toList();
 
     return SingleChildScrollView(
@@ -732,6 +846,49 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
           ),
           const SizedBox(height: 20),
 
+          if (readyForDriverOrders.isNotEmpty) ...[
+            InkWell(
+              onTap: () => setState(() => _selectedIndex = 1),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.softGreen,
+                  borderRadius: BorderRadius.circular(14),
+                  border:
+                      Border.all(color: Colors.green.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.qr_code_scanner, color: Colors.green),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${readyForDriverOrders.length} Pesanan Siap Diambil Driver',
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.green),
+                          ),
+                          const Text(
+                            'Ketuk untuk konfirmasi kode antrian saat driver datang.',
+                            style: TextStyle(
+                                fontSize: 11, color: AppColors.textBrown),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: Colors.green),
+                  ],
+                ),
+              ),
+            ),
+          ],
+
           if (_store.openComplaintsCount > 0) ...[
             InkWell(
               onTap: () => setState(() => _selectedIndex = 1),
@@ -782,171 +939,405 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
   }
 
   // ==========================================================
-  // TAB 1: PESANAN (INPUT MANUAL + UPDATE STATUS + KOMPLAIN)
+  // TAB 1: KONFIRMASI KODE ANTRIAN DRIVER, INPUT MANUAL & PESANAN
   // ==========================================================
   Widget _buildOrdersTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.primary),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+    final readyForDriver = _store.orders
+        .where((o) =>
+            o['status'] == 'Pesanan Siap' || o['status'] == 'Kurir Dipesan')
+        .toList();
+    final matchedOrder = _store.findOrderByQueueCode(_queueCodeController.text);
+
+    return RefreshIndicator(
+      onRefresh: _store.refreshRealtimeData,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.green.withValues(alpha: 0.35)),
               ),
-              onPressed: _showManualOrderModal,
-              icon: const Icon(Icons.point_of_sale, color: AppColors.primary),
-              label: const Text(
-                'Input Pesanan (Pelanggan Toko)',
-                style: TextStyle(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Daftar Pesanan & Perbarui Status',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textDark,
-            ),
-          ),
-          const SizedBox(height: 10),
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _store.orders.length,
-            itemBuilder: (context, index) {
-              final order = _store.orders[index];
-              final status = order['status'] as String;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '${order['id']} • ${order['customerName']}',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 14),
-                        ),
-                        Text(
-                          order['source'] as String,
-                          style: const TextStyle(
-                              fontSize: 10,
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      '${order['qty']}x ${order['productName']} (${order['deliveryMethod']})',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: status,
-                      isDense: true,
-                      decoration: InputDecoration(
-                        labelText: 'Status Pesanan',
-                        filled: true,
-                        fillColor: AppColors.background,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                      items: DummyDataStore.orderStatuses
-                          .map((s) => DropdownMenuItem(
-                              value: s,
-                              child:
-                                  Text(s, style: const TextStyle(fontSize: 12))))
-                          .toList(),
-                      onChanged: (val) async {
-                        if (val != null && val != status) {
-                          if (val == 'Dalam Produksi') {
-                            await _handleStartProduction(order);
-                          } else if (val == 'Dalam Pengiriman') {
-                            final kurirCtrl = TextEditingController();
-                            final confirm = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: const Text('Kirim Pesanan'),
-                                content: TextField(
-                                  controller: kurirCtrl,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Nama Kurir (Opsional)',
-                                  ),
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, false),
-                                    child: const Text('Batal'),
-                                  ),
-                                  ElevatedButton(
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    child: const Text('Kirim'),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (confirm == true) {
-                              await _store.shipOrder(order['id'] as String,
-                                  namaKurir: kurirCtrl.text.trim());
-                            }
-                          } else {
-                            await _store.updateOrderStatus(
-                                order['id'] as String, val);
-                          }
-                        }
-                      },
-                    ),
-                    if (order['paymentStatus'] == 'BELUM_LUNAS') ...[
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final res = await _store
-                                .confirmOrderPaid(order['id'] as String);
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(res['message'] ?? 'Lunas'),
-                                backgroundColor: res['success'] == true
-                                    ? Colors.green
-                                    : Colors.red,
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.payments_outlined, size: 16),
-                          label: const Text('Konfirmasi Pembayaran Lunas',
-                              style: TextStyle(fontSize: 12)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.confirmation_number, color: Colors.green),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Konfirmasi Kode Antrian Driver',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textDark,
+                          ),
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Saat driver datang mengambil pesanan, masukkan kode antrian pesanan untuk verifikasi & serah terima.',
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _queueCodeController,
+                    textCapitalization: TextCapitalization.characters,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Kode Antrian Pesanan',
+                      hintText: 'Contoh: ANT-005 atau 5',
+                      prefixIcon: const Icon(Icons.qr_code_2),
+                      filled: true,
+                      fillColor: AppColors.background,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  if (_queueCodeController.text.trim().isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    if (matchedOrder != null)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: (matchedOrder['status'] == 'Pesanan Siap' ||
+                                  matchedOrder['status'] == 'Kurir Dipesan')
+                              ? AppColors.softGreen
+                              : AppColors.softAmber,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${matchedOrder['kodeAntrian'].toString().isNotEmpty ? matchedOrder['kodeAntrian'] : matchedOrder['id']} • ${matchedOrder['customerName']}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 12),
+                            ),
+                            Text(
+                              '${matchedOrder['qty']}x ${matchedOrder['productName']} (${matchedOrder['status']})',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      const Text(
+                        'Kode antrian belum ditemukan di daftar pesanan.',
+                        style: TextStyle(fontSize: 11, color: Colors.red),
+                      ),
                   ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _driverNameController,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Driver / Kurir (Opsional)',
+                      prefixIcon: const Icon(Icons.delivery_dining),
+                      filled: true,
+                      fillColor: AppColors.background,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: _submitQuickQueueVerification,
+                      icon: const Icon(Icons.verified_outlined,
+                          color: Colors.white, size: 18),
+                      label: const Text(
+                        'Konfirmasi & Serahkan ke Driver',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.primary),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
-              );
-            },
-          ),
-          const SizedBox(height: 20),
+                onPressed: _showManualOrderModal,
+                icon: const Icon(Icons.point_of_sale, color: AppColors.primary),
+                label: const Text(
+                  'Input Pesanan (Pelanggan Toko)',
+                  style: TextStyle(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+            if (readyForDriver.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              const Text(
+                'Pesanan Siap Diambil Driver',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: readyForDriver.length,
+                itemBuilder: (context, index) {
+                  final order = readyForDriver[index];
+                  final kode = (order['kodeAntrian'] ?? '').toString().trim();
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.softGreen,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: Colors.green.withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${order['id']} • ${order['customerName']}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                            if (kode.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  kode,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                      color: Colors.green),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${order['qty']}x ${order['productName']} (${order['status']})',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.textBrown),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.green,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: () => _showConfirmQueueDialog(order),
+                            icon: const Icon(Icons.local_shipping_outlined,
+                                color: Colors.white, size: 16),
+                            label: const Text(
+                              'Konfirmasi Kode Antrian Driver',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+            const SizedBox(height: 18),
+            const Text(
+              'Semua Daftar Pesanan',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textDark,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _store.orders.length,
+              itemBuilder: (context, index) {
+                final order = _store.orders[index];
+                final status = order['status'] as String;
+                final kodeAntrian =
+                    (order['kodeAntrian'] ?? '').toString().trim();
+                final isReadyForDriver =
+                    status == 'Pesanan Siap' || status == 'Kurir Dipesan';
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${order['id']} • ${order['customerName']}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 14),
+                            ),
+                          ),
+                          Text(
+                            order['source'] as String,
+                            style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '${order['qty']}x ${order['productName']} (${order['deliveryMethod']})',
+                        style:
+                            const TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isReadyForDriver || status == 'Selesai'
+                                  ? AppColors.softGreen
+                                  : status == 'Dalam Pengiriman'
+                                      ? Colors.blue.withValues(alpha: 0.12)
+                                      : AppColors.softAmber,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              status,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isReadyForDriver || status == 'Selesai'
+                                    ? Colors.green
+                                    : status == 'Dalam Pengiriman'
+                                        ? Colors.blue
+                                        : Colors.orange,
+                              ),
+                            ),
+                          ),
+                          if (kodeAntrian.isNotEmpty)
+                            Text(
+                              'Kode: $kodeAntrian',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (isReadyForDriver) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.green,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: () => _showConfirmQueueDialog(order),
+                            icon: const Icon(Icons.qr_code_scanner,
+                                color: Colors.white, size: 16),
+                            label: const Text(
+                              'Konfirmasi Kode Antrian Driver',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (order['paymentStatus'] == 'BELUM_LUNAS') ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final res = await _store
+                                  .confirmOrderPaid(order['id'] as String);
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message'] ?? 'Lunas'),
+                                  backgroundColor: res['success'] == true
+                                      ? Colors.green
+                                      : Colors.red,
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.payments_outlined, size: 16),
+                            label: const Text('Konfirmasi Pembayaran Lunas',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
           const Text(
             'Komplain Pelanggan',
             style: TextStyle(
@@ -1010,6 +1401,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
           ),
           const SizedBox(height: 70),
         ],
+      ),
       ),
     );
   }

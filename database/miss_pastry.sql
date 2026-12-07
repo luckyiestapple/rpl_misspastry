@@ -258,6 +258,7 @@ INSERT INTO `pengguna` (`id_pengguna`, `nama`, `username_email`, `password_hash`
 
 CREATE TABLE `pesanan` (
   `id_pesanan` int(10) UNSIGNED NOT NULL,
+  `kode_antrian` varchar(20) DEFAULT NULL,
   `id_customer` int(10) UNSIGNED DEFAULT NULL,
   `nama_pelanggan_manual` varchar(100) DEFAULT NULL,
   `no_telepon_manual` varchar(20) DEFAULT NULL,
@@ -486,6 +487,7 @@ ALTER TABLE `pengguna`
 --
 ALTER TABLE `pesanan`
   ADD PRIMARY KEY (`id_pesanan`),
+  ADD UNIQUE KEY `uniq_pesanan_kode_antrian` (`kode_antrian`),
   ADD KEY `pesanan_id_customer_foreign` (`id_customer`),
   ADD KEY `tanggal_kebutuhan` (`tanggal_kebutuhan`);
 

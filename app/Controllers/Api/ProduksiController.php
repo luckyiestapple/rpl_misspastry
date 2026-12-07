@@ -2,6 +2,8 @@
 
 namespace App\Controllers\Api;
 
+use App\Libraries\ProduksiService;
+
 class ProduksiController extends BaseApiController
 {
     private function bolehAkses(): bool
@@ -18,67 +20,7 @@ class ProduksiController extends BaseApiController
     /** Hitung takaran awal bahan baku dari detail_pesanan -> resep -> detail_resep */
     private function hitungTakaranAwalDariResep($db, int $idPesanan): array
     {
-        $items = $db->table('detail_pesanan dp')
-            ->select('dp.id_produk, dp.jumlah, r.id_resep, r.hasil_jadi')
-            ->join('resep r', 'r.id_produk = dp.id_produk', 'left')
-            ->where('dp.id_pesanan', $idPesanan)
-            ->get()
-            ->getResultArray();
-
-        $kebutuhan = [];
-        foreach ($items as $item) {
-            if (empty($item['id_resep'])) {
-                continue;
-            }
-            $hasilJadi = max(1.0, (float) ($item['hasil_jadi'] ?? 1));
-            $faktor    = (float) $item['jumlah'] / $hasilJadi;
-
-            $bahanResep = $db->table('detail_resep dr')
-                ->select('dr.id_bahan, dr.takaran, dr.satuan_takaran, sb.nama_bahan, sb.satuan AS satuan_stok')
-                ->join('stok_bahan sb', 'sb.id_bahan = dr.id_bahan')
-                ->where('dr.id_resep', $item['id_resep'])
-                ->get()
-                ->getResultArray();
-
-            foreach ($bahanResep as $b) {
-                $idBahan = (int) $b['id_bahan'];
-                $jumlah  = (float) $b['takaran'] * $faktor;
-                if (! isset($kebutuhan[$idBahan])) {
-                    $kebutuhan[$idBahan] = [
-                        'id_bahan'         => $idBahan,
-                        'nama_bahan'       => $b['nama_bahan'],
-                        'jumlah_digunakan' => 0.0,
-                        'satuan'           => $b['satuan_takaran'] ?: $b['satuan_stok'],
-                        'satuan_stok'      => $b['satuan_stok'],
-                    ];
-                }
-                $kebutuhan[$idBahan]['jumlah_digunakan'] += $jumlah;
-            }
-        }
-
-        return array_values($kebutuhan);
-    }
-
-    private function konversiSatuan(float $qty, string $dari, string $ke): float
-    {
-        $f = strtolower(trim($dari));
-        $t = strtolower(trim($ke));
-        if ($f === $t) {
-            return $qty;
-        }
-        if ($f === 'g' && $t === 'kg') {
-            return $qty / 1000.0;
-        }
-        if ($f === 'kg' && $t === 'g') {
-            return $qty * 1000.0;
-        }
-        if ($f === 'ml' && $t === 'l') {
-            return $qty / 1000.0;
-        }
-        if ($f === 'l' && $t === 'ml') {
-            return $qty * 1000.0;
-        }
-        return $qty;
+        return ProduksiService::hitungTakaranAwalDariResep($db, $idPesanan);
     }
 
     /** GET /api/produksi */
@@ -296,48 +238,13 @@ class ProduksiController extends BaseApiController
 
     private function selesaikanDanPotongStok($db, int $idProduksi, array $pesanan, array $pemakaian): void
     {
-        $now    = date('Y-m-d H:i:s');
-        $userId = $this->pengguna()['id_pengguna'];
-
-        foreach ($pemakaian as $p) {
-            $idBahan = (int) ($p['id_bahan'] ?? 0);
-            $pakai   = (float) ($p['jumlah_digunakan'] ?? 0);
-            if ($idBahan <= 0 || $pakai <= 0) {
-                continue;
-            }
-            $bahan = $db->table('stok_bahan')->where('id_bahan', $idBahan)->get()->getRowArray();
-            if (! $bahan) {
-                continue;
-            }
-
-            $pakaiDalamSatuanStok = $this->konversiSatuan($pakai, (string) ($p['satuan'] ?? $bahan['satuan']), (string) $bahan['satuan']);
-            $stokSebelum          = (float) $bahan['jumlah_stok'];
-            $stokSesudah          = max(0.0, $stokSebelum - $pakaiDalamSatuanStok);
-
-            $db->table('stok_bahan')->where('id_bahan', $idBahan)->update([
-                'jumlah_stok' => $stokSesudah,
-            ]);
-
-            $db->table('riwayat_stok')->insert([
-                'id_bahan'         => $idBahan,
-                'dicatat_oleh'     => $userId,
-                'jenis_mutasi'     => 'Keluar',
-                'jumlah_perubahan' => $pakaiDalamSatuanStok,
-                'stok_sebelum'     => $stokSebelum,
-                'stok_sesudah'     => $stokSesudah,
-                'keterangan'       => "Pengurangan otomatis produksi selesai (Pesanan #{$pesanan['id_pesanan']}, Produksi #{$idProduksi})",
-                'waktu_mutasi'     => $now,
-            ]);
-        }
-
-        $db->table('pesanan')->where('id_pesanan', $pesanan['id_pesanan'])->update(['status_pesanan' => 'PESANAN_SIAP']);
-        $db->table('log_status_pesanan')->insert([
-            'id_pesanan'        => $pesanan['id_pesanan'],
-            'diubah_oleh'       => $userId,
-            'status_sebelumnya' => $pesanan['status_pesanan'],
-            'status_baru'       => 'PESANAN_SIAP',
-            'waktu_perubahan'   => $now,
-        ]);
+        ProduksiService::selesaikanProduksiDanSiapkanPesanan(
+            $db,
+            $idProduksi,
+            $pesanan,
+            $pemakaian,
+            (int) $this->pengguna()['id_pengguna']
+        );
     }
 
     /**

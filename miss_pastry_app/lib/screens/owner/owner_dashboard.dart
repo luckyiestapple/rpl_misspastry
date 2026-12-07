@@ -24,10 +24,12 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   void initState() {
     super.initState();
     _store.addListener(_onStoreChanged);
+    _store.startAutoRefresh();
   }
 
   @override
   void dispose() {
+    _store.stopAutoRefresh();
     _store.removeListener(_onStoreChanged);
     super.dispose();
   }
@@ -36,78 +38,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _handleStatusChange(
-      Map<String, dynamic> order, String newStatus) async {
-    final orderId = order['id'] as String;
-    if (newStatus == 'Dalam Produksi') {
-      final result = await _store.startProduction(orderId);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result['message'] as String),
-          backgroundColor:
-              (result['success'] == true) ? Colors.green : Colors.red,
-          duration: const Duration(seconds: 4),
-        ),
-      );
-      return;
-    }
-
-    if (newStatus == 'Pesanan Siap') {
-      final rawOrderId = order['rawId']?.toString();
-      final prod = _store.productions.cast<Map<String, dynamic>?>().firstWhere(
-            (p) => p?['id_pesanan']?.toString() == rawOrderId,
-            orElse: () => null,
-          );
-      if (prod != null) {
-        final res = await _store
-            .completeProduction(int.parse(prod['id_produksi'].toString()));
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(res['message'] ?? 'Produksi selesai'),
-            backgroundColor: res['success'] == true ? Colors.green : Colors.red,
-          ),
-        );
-        return;
-      }
-    }
-
-    if (newStatus == 'Dalam Pengiriman') {
-      final kurirCtrl = TextEditingController();
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Kirim Pesanan'),
-          content: TextField(
-            controller: kurirCtrl,
-            decoration:
-                const InputDecoration(labelText: 'Nama Kurir (Opsional)'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Kirim'),
-            ),
-          ],
-        ),
-      );
-      if (confirm == true) {
-        await _store.shipOrder(orderId, namaKurir: kurirCtrl.text.trim());
-      }
-      return;
-    }
-
-    final res = await _store.updateOrderStatus(orderId, newStatus);
+  Future<void> _handleOrderReadyByOwner(Map<String, dynamic> order) async {
+    final res = await _store.markOrderReadyByOwner(order['id'] as String);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(res['message'] ?? 'Status pesanan $orderId diperbarui.'),
-        backgroundColor: res['success'] == true ? AppColors.primary : Colors.red,
+        content: Text(res['message'] ?? 'Pesanan ditandai selesai dibuat.'),
+        backgroundColor: res['success'] == true ? Colors.green : Colors.red,
+        duration: const Duration(seconds: 4),
       ),
     );
   }
@@ -480,6 +418,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           IconButton(
             icon: const Icon(Icons.logout, color: AppColors.textBrown),
             onPressed: () async {
+              _store.stopAutoRefresh();
               await ApiService.logout();
               if (!context.mounted) return;
               Navigator.pushAndRemoveUntil(
@@ -867,142 +806,307 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   // ==========================================================
-  // TAB 1: KELOLA STATUS PESANAN & KOMPLAIN PELANGGAN (POIN 2 & 3)
+  // TAB 1: KONFIRMASI PESANAN SELESAI & KOMPLAIN PELANGGAN
   // ==========================================================
   Widget _buildOrdersAndComplaintsTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Kelola Status Pesanan',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textDark,
+    return RefreshIndicator(
+      onRefresh: _store.refreshRealtimeData,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Daftar Pesanan',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textDark,
+              ),
             ),
-          ),
-          const Text(
-            'Perubahan status langsung tampil di halaman pelacakan Customer',
-            style: TextStyle(fontSize: 11, color: Colors.grey),
-          ),
-          const SizedBox(height: 12),
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _store.orders.length,
-            itemBuilder: (context, index) {
-              final order = _store.orders[index];
-              final status = order['status'] as String;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            const Text(
+              'Jika kue sudah selesai dibuat, klik konfirmasi. Status & kode antrian otomatis muncul di Customer dan Anak Owner.',
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+            const SizedBox(height: 12),
+            if (_store.orders.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Text('Belum ada pesanan masuk.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+              )
+            else
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _store.orders.length,
+                itemBuilder: (context, index) {
+                  final order = _store.orders[index];
+                  final status = order['status'] as String;
+                  final kodeAntrian =
+                      (order['kodeAntrian'] ?? '').toString().trim();
+                  final isNotReadyYet = status == 'Pesanan Diterima' ||
+                      status == 'Menunggu Produksi' ||
+                      status == 'Dalam Produksi';
+                  final isReadyForDriver =
+                      status == 'Pesanan Siap' || status == 'Kurir Dipesan';
+                  final isShipping = status == 'Dalam Pengiriman';
+                  final isDone = status == 'Selesai';
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '${order['id']} • ${order['customerName']}',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 14),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppColors.accent.withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            order['source'] as String,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${order['qty']}x ${order['productName']} (${order['deliveryMethod']})',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _store.formatRupiah(order['totalPrice'] as int),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textBrown,
-                      ),
-                    ),
-                    if (order['isReceivedConfirmed'] == true)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 6),
-                        child: Row(
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Icon(Icons.verified, color: Colors.green, size: 15),
-                            SizedBox(width: 4),
-                            Text(
-                              'Dikonfirmasi diterima oleh Customer',
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.green,
-                                  fontWeight: FontWeight.w600),
+                            Expanded(
+                              child: Text(
+                                '${order['id']} • ${order['customerName']}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: AppColors.accent.withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                order['source'] as String,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.primary,
+                                ),
+                              ),
                             ),
                           ],
                         ),
-                      ),
-                    const Divider(height: 18),
-                    Row(
-                      children: [
-                        const Text('Status:',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w600)),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: status,
-                            isDense: true,
-                            decoration: InputDecoration(
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 8),
-                              filled: true,
-                              fillColor: AppColors.background,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide.none,
+                        const SizedBox(height: 4),
+                        Text(
+                          '${order['qty']}x ${order['productName']} (${order['deliveryMethod']})',
+                          style:
+                              const TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _store.formatRupiah(order['totalPrice'] as int),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textBrown,
                               ),
                             ),
-                            items: DummyDataStore.orderStatuses
-                                .map((s) => DropdownMenuItem(
-                                      value: s,
-                                      child: Text(s,
-                                          style: const TextStyle(fontSize: 12)),
-                                    ))
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null && val != status) {
-                                _handleStatusChange(order, val);
-                              }
-                            },
-                          ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: isDone || isReadyForDriver
+                                    ? AppColors.softGreen
+                                    : isShipping
+                                        ? Colors.blue.withValues(alpha: 0.12)
+                                        : AppColors.softAmber,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                status,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDone || isReadyForDriver
+                                      ? Colors.green
+                                      : isShipping
+                                          ? Colors.blue
+                                          : Colors.orange,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
+                        if (order['paymentStatus'] == 'BELUM_LUNAS') ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Pembayaran: Belum Lunas',
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.orange,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () async {
+                                  final res = await _store
+                                      .confirmOrderPaid(order['id'] as String);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(res['message'] ?? 'Lunas'),
+                                      backgroundColor: res['success'] == true
+                                          ? Colors.green
+                                          : Colors.red,
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.payments_outlined,
+                                    size: 14),
+                                label: const Text('Tandai Lunas',
+                                    style: TextStyle(fontSize: 11)),
+                              ),
+                            ],
+                          ),
+                        ],
+                        if (order['isReceivedConfirmed'] == true)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: Row(
+                              children: [
+                                Icon(Icons.verified,
+                                    color: Colors.green, size: 15),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Dikonfirmasi diterima oleh Customer',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.green,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const Divider(height: 18),
+                        if (isNotReadyYet)
+                          SizedBox(
+                            width: double.infinity,
+                            height: 44,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.green,
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: () => _handleOrderReadyByOwner(order),
+                              icon: const Icon(Icons.check_circle_outline,
+                                  color: Colors.white, size: 18),
+                              label: const Text(
+                                'Konfirmasi Pesanan Selesai Dibuat',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12),
+                              ),
+                            ),
+                          )
+                        else if (isReadyForDriver)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.softGreen,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                  color: Colors.green.withValues(alpha: 0.3)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text(
+                                      'Pesanan Selesai Dibuat',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                          color: Colors.green),
+                                    ),
+                                    if (kodeAntrian.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          'Antrian: $kodeAntrian',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 11,
+                                            color: AppColors.textDark,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Menunggu driver datang & konfirmasi kode antrian di halaman Anak Owner.',
+                                  style: TextStyle(
+                                      fontSize: 11, color: AppColors.textBrown),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (isShipping)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'Sudah diambil driver${kodeAntrian.isNotEmpty ? ' ($kodeAntrian)' : ''}${order['namaKurir'] != null && order['namaKurir'].toString().isNotEmpty ? ' • Kurir: ${order['namaKurir']}' : ''}',
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.blue),
+                            ),
+                          )
+                        else if (isDone)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.softGreen,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'Pesanan selesai${kodeAntrian.isNotEmpty ? ' ($kodeAntrian)' : ''}.',
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.green),
+                            ),
+                          ),
                       ],
                     ),
-                  ],
-                ),
-              );
-            },
-          ),
+                  );
+                },
+              ),
           const SizedBox(height: 20),
           const Text(
             'Komplain & Laporan Masalah Pelanggan',
@@ -1118,7 +1222,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 );
               },
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1631,70 +1736,92 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
 
   Widget _buildOrderCard(Map<String, dynamic> order) {
     final status = order['status'] as String;
-    final isDone = status == 'Selesai' || status == 'Dibayar';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  order['customerName'] as String,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: AppColors.textDark,
-                  ),
-                ),
-                Text(
-                  '${order['qty']}x ${order['productName']}',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _store.formatRupiah(order['totalPrice'] as int),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: AppColors.textBrown,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
+    final kodeAntrian = (order['kodeAntrian'] ?? '').toString().trim();
+    final isDone = status == 'Selesai' || status == 'Pesanan Siap';
+    return InkWell(
+      onTap: () => setState(() => _selectedIndex = 1),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.grey.withValues(alpha: 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 4),
             ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: isDone
-                  ? Colors.green.withValues(alpha: 0.15)
-                  : Colors.orange.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              status,
-              style: TextStyle(
-                fontSize: 11,
-                color: isDone ? Colors.green : Colors.orange,
-                fontWeight: FontWeight.bold,
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    order['customerName'] as String,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                  Text(
+                    '${order['qty']}x ${order['productName']}',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _store.formatRupiah(order['totalPrice'] as int),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textBrown,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isDone
+                        ? Colors.green.withValues(alpha: 0.15)
+                        : Colors.orange.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    status,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDone ? Colors.green : Colors.orange,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                if (kodeAntrian.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    kodeAntrian,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

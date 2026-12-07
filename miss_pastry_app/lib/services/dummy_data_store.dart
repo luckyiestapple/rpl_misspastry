@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api_service.dart';
 
@@ -66,6 +67,8 @@ class DummyDataStore extends ChangeNotifier {
   final List<Map<String, dynamic>> stockHistory = [];
   final List<Map<String, dynamic>> expenses = [];
   final List<Map<String, dynamic>> anakOwnerList = [];
+  Timer? _autoRefreshTimer;
+  bool _isRefreshing = false;
 
   Map<String, dynamic> financeSummary = {
     'total_pemasukan': 0.0,
@@ -95,6 +98,35 @@ class DummyDataStore extends ChangeNotifier {
     final role = (user['role'] ?? '').toString().toUpperCase();
     if (role == 'OWNER') return true;
     return role == 'ANAK_OWNER' && user['izin_lihat_resep'] == true;
+  }
+
+  void startAutoRefresh({Duration interval = const Duration(seconds: 5)}) {
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = Timer.periodic(interval, (_) {
+      refreshRealtimeData();
+    });
+  }
+
+  void stopAutoRefresh() {
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
+  }
+
+  Future<void> refreshRealtimeData() async {
+    if (_isRefreshing || ApiService.currentUser == null) return;
+    _isRefreshing = true;
+    try {
+      await fetchOrders();
+      await fetchComplaints();
+      final role = (ApiService.currentUser?['role'] ?? '').toString().toUpperCase();
+      if (role == 'OWNER' || role == 'ANAK_OWNER') {
+        await fetchProductions();
+      }
+      notifyListeners();
+    } catch (_) {
+    } finally {
+      _isRefreshing = false;
+    }
   }
 
   Future<void> syncFromBackend() async {
@@ -265,6 +297,7 @@ class DummyDataStore extends ChangeNotifier {
           return {
             'id': 'ORD-${m['id_pesanan']}',
             'rawId': m['id_pesanan'],
+            'kodeAntrian': m['kode_antrian']?.toString() ?? '',
             'customerName': m['nama_customer'] ?? 'Customer',
             'phone': m['no_telepon'] ?? '-',
             'productName': productLabel,
@@ -570,6 +603,99 @@ class DummyDataStore extends ChangeNotifier {
       'success': false,
       'message': (res is Map ? res['message'] : null) ?? 'Gagal ubah status'
     };
+  }
+
+  Future<Map<String, dynamic>> markOrderReadyByOwner(String orderId) async {
+    final rawId = _resolveRawOrderId(orderId);
+    if (rawId == null) {
+      return {'success': false, 'message': 'ID pesanan tidak valid'};
+    }
+    try {
+      final res = await ApiService.put('/pesanan/$rawId/selesai-dibuat', {});
+      if (res is Map && res['status'] == true) {
+        await fetchOrders();
+        await fetchProductions();
+        await fetchIngredients();
+        await fetchStockHistory();
+        notifyListeners();
+        return {
+          'success': true,
+          'data': res['data'],
+          'message': res['message'] ?? 'Pesanan selesai dibuat!',
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ??
+            'Gagal mengonfirmasi pesanan selesai dibuat',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  String normalizeQueueCodeInput(String input) {
+    final clean = input.trim().toUpperCase();
+    if (clean.isEmpty) return '';
+    if (RegExp(r'^\d+$').hasMatch(clean)) {
+      return 'ANT-${int.parse(clean).toString().padLeft(3, '0')}';
+    }
+    if (clean.startsWith('ORD-')) {
+      final numPart = clean.substring(4);
+      if (RegExp(r'^\d+$').hasMatch(numPart)) {
+        return 'ANT-${int.parse(numPart).toString().padLeft(3, '0')}';
+      }
+    }
+    return clean;
+  }
+
+  Map<String, dynamic>? findOrderByQueueCode(String input) {
+    final normalized = normalizeQueueCodeInput(input);
+    if (normalized.isEmpty) return null;
+    for (final order in orders) {
+      final kode = (order['kodeAntrian'] ?? '').toString().toUpperCase();
+      if (kode.isNotEmpty && kode == normalized) {
+        return order;
+      }
+      final rawId = order['rawId']?.toString() ?? '';
+      if (rawId.isNotEmpty &&
+          'ANT-${int.tryParse(rawId)?.toString().padLeft(3, '0')}' == normalized) {
+        return order;
+      }
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>> confirmQueueCodeByDriver({
+    required String kodeAntrian,
+    String? orderId,
+    String? namaKurir,
+  }) async {
+    final rawId = orderId != null ? _resolveRawOrderId(orderId) : null;
+    try {
+      final res = await ApiService.post('/pesanan/konfirmasi-antrian', {
+        'kode_antrian': kodeAntrian.trim(),
+        if (rawId != null) 'id_pesanan': rawId,
+        if (namaKurir != null && namaKurir.trim().isNotEmpty)
+          'nama_kurir': namaKurir.trim(),
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchOrders();
+        notifyListeners();
+        return {
+          'success': true,
+          'data': res['data'],
+          'message': res['message'] ?? 'Kode antrian berhasil dikonfirmasi!',
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ??
+            'Gagal mengonfirmasi kode antrian',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
   }
 
   Future<Map<String, dynamic>> markCourierOrdered(String orderId) async {

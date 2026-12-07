@@ -2,6 +2,8 @@
 
 namespace App\Controllers\Api;
 
+use App\Libraries\ProduksiService;
+
 class PesananController extends BaseApiController
 {
     private const STATUS_VALID = [
@@ -22,6 +24,34 @@ class PesananController extends BaseApiController
             ->getRowArray();
     }
 
+    private function normalisasiKodeAntrian(string $kode): string
+    {
+        $clean = strtoupper(trim($kode));
+        if ($clean === '') {
+            return '';
+        }
+        if (ctype_digit($clean)) {
+            return ProduksiService::formatKodeAntrian((int) $clean);
+        }
+        if (str_starts_with($clean, 'ORD-')) {
+            $num = substr($clean, 4);
+            if (ctype_digit($num)) {
+                return ProduksiService::formatKodeAntrian((int) $num);
+            }
+        }
+        return $clean;
+    }
+
+    private function isiKodeAntrianJikaPerlu($db, array &$order): void
+    {
+        $statusSiap = ['PESANAN_SIAP', 'KURIR_DIPESAN', 'DALAM_PENGIRIMAN', 'SELESAI'];
+        if (empty($order['kode_antrian']) && in_array($order['status_pesanan'] ?? '', $statusSiap, true)) {
+            $kode = ProduksiService::formatKodeAntrian((int) $order['id_pesanan']);
+            $db->table('pesanan')->where('id_pesanan', $order['id_pesanan'])->update(['kode_antrian' => $kode]);
+            $order['kode_antrian'] = $kode;
+        }
+    }
+
     /**
      * GET /api/pesanan
      * Customer melihat pesanannya sendiri; Owner & Anak Owner melihat semua pesanan (termasuk pesanan manual).
@@ -30,6 +60,7 @@ class PesananController extends BaseApiController
     {
         $user = $this->pengguna();
         $db   = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
 
         $builder = $db->table('pesanan p')
             ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak, pb.status_pembayaran, pb.metode_pembayaran")
@@ -65,6 +96,7 @@ class PesananController extends BaseApiController
         }
 
         foreach ($orders as &$order) {
+            $this->isiKodeAntrianJikaPerlu($db, $order);
             $order['items'] = $itemsByOrder[$order['id_pesanan']] ?? [];
         }
 
@@ -79,6 +111,7 @@ class PesananController extends BaseApiController
     {
         $user = $this->pengguna();
         $db   = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
 
         $pesanan = $db->table('pesanan p')
             ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak")
@@ -91,6 +124,8 @@ class PesananController extends BaseApiController
         if (! $pesanan) {
             return $this->gagal('Pesanan tidak ditemukan.', 404);
         }
+
+        $this->isiKodeAntrianJikaPerlu($db, $pesanan);
 
         if ($user['role'] === 'CUSTOMER') {
             $customer = $this->ambilCustomer();
@@ -356,6 +391,7 @@ class PesananController extends BaseApiController
         }
 
         $db      = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
         $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
         if (! $pesanan) {
             return $this->gagal('Pesanan tidak ditemukan.', 404);
@@ -366,6 +402,9 @@ class PesananController extends BaseApiController
         $sekarang   = date('Y-m-d H:i:s');
 
         $updatePesanan = ['status_pesanan' => $statusBaru];
+        if ($statusBaru === 'PESANAN_SIAP' && empty($pesanan['kode_antrian'])) {
+            $updatePesanan['kode_antrian'] = ProduksiService::formatKodeAntrian((int) $id);
+        }
         if (array_key_exists('nama_kurir', $data)) {
             $updatePesanan['nama_kurir'] = trim((string) $data['nama_kurir']) !== '' ? trim((string) $data['nama_kurir']) : null;
         }
@@ -386,6 +425,194 @@ class PesananController extends BaseApiController
         $db->transComplete();
 
         return $this->ok(null, 'Status pesanan berhasil diperbarui');
+    }
+
+    /**
+     * PUT /api/pesanan/{id}/selesai-dibuat (Owner & Anak Owner)
+     * Konfirmasi satu tombol oleh Owner bahwa pesanan selesai dibuat -> PESANAN_SIAP + kode_antrian otomatis.
+     */
+    public function selesaiDibuat($id = null)
+    {
+        $user = $this->pengguna();
+        if (! in_array($user['role'], ['OWNER', 'ANAK_OWNER'], true)) {
+            return $this->gagal('Hanya Owner atau Anak Owner yang dapat mengonfirmasi pesanan selesai dibuat.', 403);
+        }
+
+        $db = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
+
+        $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
+        if (! $pesanan) {
+            return $this->gagal('Pesanan tidak ditemukan.', 404);
+        }
+
+        $statusLama = $pesanan['status_pesanan'];
+        if (in_array($statusLama, ['DALAM_PENGIRIMAN', 'SELESAI'], true)) {
+            return $this->gagal('Pesanan ini sudah diserahkan ke driver atau telah selesai.', 422);
+        }
+
+        $kodeAntrian = ! empty($pesanan['kode_antrian'])
+            ? (string) $pesanan['kode_antrian']
+            : ProduksiService::formatKodeAntrian((int) $id);
+
+        if (in_array($statusLama, ['PESANAN_SIAP', 'KURIR_DIPESAN'], true)) {
+            if (empty($pesanan['kode_antrian'])) {
+                $db->table('pesanan')->where('id_pesanan', $id)->update(['kode_antrian' => $kodeAntrian]);
+            }
+            return $this->ok([
+                'id_pesanan'     => (int) $id,
+                'kode_antrian'   => $kodeAntrian,
+                'status_pesanan' => $statusLama,
+            ], "Pesanan sudah siap diambil. Kode antrian: {$kodeAntrian}");
+        }
+
+        $sekarang = date('Y-m-d H:i:s');
+        $db->transStart();
+
+        $produksiAktif = $db->table('produksi')
+            ->where('id_pesanan', $id)
+            ->where('status_produksi !=', 'SELESAI')
+            ->get()
+            ->getRowArray();
+
+        if ($produksiAktif) {
+            $idProduksi = (int) $produksiAktif['id_produksi'];
+            $db->table('produksi')->where('id_produksi', $idProduksi)->update([
+                'status_produksi' => 'SELESAI',
+            ]);
+            $pemakaian = $db->table('pemakaian_bahan_produksi')
+                ->where('id_produksi', $idProduksi)
+                ->get()
+                ->getResultArray();
+            if (empty($pemakaian)) {
+                $pemakaian = ProduksiService::hitungTakaranAwalDariResep($db, (int) $id);
+            }
+            $kodeAntrian = ProduksiService::selesaikanProduksiDanSiapkanPesanan(
+                $db,
+                $idProduksi,
+                $pesanan,
+                $pemakaian,
+                (int) $user['id_pengguna']
+            );
+        } else {
+            $db->table('pesanan')->where('id_pesanan', $id)->update([
+                'status_pesanan' => 'PESANAN_SIAP',
+                'kode_antrian'   => $kodeAntrian,
+            ]);
+            $db->table('log_status_pesanan')->insert([
+                'id_pesanan'        => $id,
+                'diubah_oleh'       => $user['id_pengguna'],
+                'status_sebelumnya' => $statusLama,
+                'status_baru'       => 'PESANAN_SIAP',
+                'waktu_perubahan'   => $sekarang,
+            ]);
+        }
+
+        $db->transComplete();
+        if (! $db->transStatus()) {
+            return $this->gagal('Gagal mengonfirmasi pesanan selesai dibuat.', 500);
+        }
+
+        return $this->ok([
+            'id_pesanan'     => (int) $id,
+            'kode_antrian'   => $kodeAntrian,
+            'status_pesanan' => 'PESANAN_SIAP',
+        ], "Pesanan selesai dibuat! Kode antrian {$kodeAntrian} dikirim ke halaman Customer & Anak Owner.");
+    }
+
+    /**
+     * POST /api/pesanan/konfirmasi-antrian (Anak Owner & Owner)
+     * Verifikasi kode antrian pesanan saat driver datang mengambil pesanan -> status menjadi DALAM_PENGIRIMAN.
+     */
+    public function konfirmasiAntrian()
+    {
+        $user = $this->pengguna();
+        if (! in_array($user['role'], ['ANAK_OWNER', 'OWNER'], true)) {
+            return $this->gagal('Hanya Anak Owner atau Owner yang dapat mengonfirmasi kode antrian driver.', 403);
+        }
+
+        $data  = $this->input();
+        $rules = [
+            'kode_antrian' => 'required|max_length[20]',
+            'id_pesanan'   => 'permit_empty|is_natural_no_zero',
+            'nama_kurir'   => 'permit_empty|max_length[100]',
+        ];
+        if (! $this->validateData($data, $rules)) {
+            return $this->gagal('Kode antrian wajib diisi.', 422, $this->validator->getErrors());
+        }
+
+        $db = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
+
+        $kodeInput = $this->normalisasiKodeAntrian((string) $data['kode_antrian']);
+        if ($kodeInput === '') {
+            return $this->gagal('Kode antrian tidak valid.', 422);
+        }
+
+        $pesanan = $db->table('pesanan')->where('kode_antrian', $kodeInput)->get()->getRowArray();
+        if (! $pesanan && preg_match('/^ANT-(\d+)$/', $kodeInput, $matches)) {
+            $idDariKode = (int) $matches[1];
+            $pesanan    = $db->table('pesanan')
+                ->where('id_pesanan', $idDariKode)
+                ->groupStart()
+                    ->where('kode_antrian', null)
+                    ->orWhere('kode_antrian', '')
+                ->groupEnd()
+                ->get()
+                ->getRowArray();
+        }
+
+        if (! $pesanan) {
+            return $this->gagal("Kode antrian '{$kodeInput}' tidak ditemukan.", 404);
+        }
+
+        if (! empty($data['id_pesanan']) && (int) $data['id_pesanan'] !== (int) $pesanan['id_pesanan']) {
+            return $this->gagal('Kode antrian tidak cocok dengan pesanan yang dipilih.', 422);
+        }
+
+        $statusLama = $pesanan['status_pesanan'];
+        if (in_array($statusLama, ['DALAM_PENGIRIMAN', 'SELESAI'], true)) {
+            return $this->gagal("Kode antrian {$kodeInput} sudah dikonfirmasi sebelumnya.", 422);
+        }
+
+        if (! in_array($statusLama, ['PESANAN_SIAP', 'KURIR_DIPESAN'], true)) {
+            return $this->gagal('Pesanan ini belum selesai dibuat oleh Owner, belum bisa diserahkan ke driver.', 422);
+        }
+
+        $kodeFinal = ! empty($pesanan['kode_antrian'])
+            ? (string) $pesanan['kode_antrian']
+            : ProduksiService::formatKodeAntrian((int) $pesanan['id_pesanan']);
+        $namaKurir = trim((string) ($data['nama_kurir'] ?? ''));
+        $sekarang  = date('Y-m-d H:i:s');
+
+        $updateData = [
+            'status_pesanan' => 'DALAM_PENGIRIMAN',
+            'kode_antrian'   => $kodeFinal,
+        ];
+        if ($namaKurir !== '') {
+            $updateData['nama_kurir'] = $namaKurir;
+        }
+
+        $db->transStart();
+        $db->table('pesanan')->where('id_pesanan', $pesanan['id_pesanan'])->update($updateData);
+        $db->table('log_status_pesanan')->insert([
+            'id_pesanan'        => $pesanan['id_pesanan'],
+            'diubah_oleh'       => $user['id_pengguna'],
+            'status_sebelumnya' => $statusLama,
+            'status_baru'       => 'DALAM_PENGIRIMAN',
+            'waktu_perubahan'   => $sekarang,
+        ]);
+        $db->transComplete();
+
+        if (! $db->transStatus()) {
+            return $this->gagal('Gagal mengonfirmasi kode antrian.', 500);
+        }
+
+        return $this->ok([
+            'id_pesanan'     => (int) $pesanan['id_pesanan'],
+            'kode_antrian'   => $kodeFinal,
+            'status_pesanan' => 'DALAM_PENGIRIMAN',
+        ], "Kode antrian {$kodeFinal} terkonfirmasi! Pesanan diserahkan ke driver.");
     }
 
     /**

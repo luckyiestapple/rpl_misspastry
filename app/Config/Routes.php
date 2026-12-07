@@ -36,6 +36,8 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
         $routes->post('pesanan/checkout', 'PesananController::checkout');
         $routes->post('pesanan/manual', 'PesananController::buatManual');
         $routes->put('pesanan/(:num)/status', 'PesananController::ubahStatus/$1');
+        $routes->put('pesanan/(:num)/selesai-dibuat', 'PesananController::selesaiDibuat/$1');
+        $routes->post('pesanan/konfirmasi-antrian', 'PesananController::konfirmasiAntrian');
         $routes->post('pesanan/(:num)/bayar', 'PesananController::bayar/$1');
         $routes->put('pesanan/(:num)/konfirmasi-lunas', 'PesananController::konfirmasiLunas/$1');
         $routes->post('pesanan/(:num)/kurir-dipesan', 'PesananController::kurirDipesan/$1');
