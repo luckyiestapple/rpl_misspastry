@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../config/app_theme.dart';
 import '../../services/dummy_data_store.dart';
+import '../../widgets/pastry_ui.dart';
 
 /// Halaman Sisa Produksi / Waste (Revisi Poin 5 - Anak Owner)
 /// Anak Owner mencatat bahan/kue gagal produksi atau kedaluwarsa, yang otomatis mengurangi stok.
@@ -107,24 +108,9 @@ class _SisaProduksiScreenState extends State<SisaProduksiScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Sisa Produksi / Waste',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
-              ),
-            ),
-            Text(
-              'Catat bahan terbuang / kue gagal produksi',
-              style: TextStyle(fontSize: 10, color: Colors.grey),
-            ),
-          ],
-        ),
+      appBar: const PastryAppBar(
+        title: 'Sisa Produksi / Waste',
+        subtitle: 'Catat bahan terbuang / kue gagal produksi',
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

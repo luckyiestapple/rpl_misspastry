@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../config/app_theme.dart';
 import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
+import '../../widgets/pastry_ui.dart';
 import '../auth/login_screen.dart';
 import '../anak_owner/sisa_produksi_screen.dart';
 import '../shared/stock_opname_screen.dart';
@@ -447,91 +447,65 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       _buildReportTab(),
     ];
 
-    return Theme(
-      data: Theme.of(context).copyWith(
-        textTheme: GoogleFonts.poppinsTextTheme(Theme.of(context).textTheme),
-      ),
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: PastryAppBar(
+        title: 'Miss Pastry',
+        subtitle: 'Dashboard & Ringkasan Owner',
+        showBrandIcon: true,
+        actions: [
+          Stack(
+            alignment: Alignment.center,
             children: [
-              Text(
-                'Miss Pastry',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textDark,
-                ),
+              IconButton(
+                icon: const Icon(Icons.notifications_none,
+                    color: AppColors.textDark),
+                onPressed: () => setState(() => _selectedIndex = 1),
               ),
-              Text(
-                'Dashboard & Ringkasan Owner',
-                style: TextStyle(fontSize: 10, color: Colors.grey),
-              ),
-            ],
-          ),
-          actions: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.notifications_none,
-                      color: AppColors.textDark),
-                  onPressed: () => setState(() => _selectedIndex = 1),
-                ),
-                if (_store.openComplaintsCount > 0)
-                  Positioned(
-                    right: 10,
-                    top: 10,
-                    child: Container(
-                      width: 9,
-                      height: 9,
-                      decoration: const BoxDecoration(
-                        color: Colors.red,
-                        shape: BoxShape.circle,
-                      ),
+              if (_store.openComplaintsCount > 0)
+                Positioned(
+                  right: 10,
+                  top: 10,
+                  child: Container(
+                    width: 9,
+                    height: 9,
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
                     ),
                   ),
-              ],
-            ),
-            IconButton(
-              icon: const Icon(Icons.logout, color: AppColors.textBrown),
-              onPressed: () async {
-                await ApiService.logout();
-                if (!context.mounted) return;
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
-                  (route) => false,
-                );
-              },
-            ),
-            const SizedBox(width: 4),
-          ],
-        ),
-        body: pages[_selectedIndex],
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: (idx) => setState(() => _selectedIndex = idx),
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: AppColors.primary,
-          unselectedItemColor: Colors.grey,
-          selectedFontSize: 10,
-          unselectedFontSize: 10,
-          items: const [
-            BottomNavigationBarItem(
-                icon: Icon(Icons.dashboard), label: 'Dashboard'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.receipt_long), label: 'Pesanan'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.kitchen), label: 'Stok & Resep'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.bar_chart), label: 'Laporan'),
-          ],
-        ),
+                ),
+            ],
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout, color: AppColors.textBrown),
+            onPressed: () async {
+              await ApiService.logout();
+              if (!context.mounted) return;
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+                (route) => false,
+              );
+            },
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: pages[_selectedIndex],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _selectedIndex,
+        onTap: (idx) => setState(() => _selectedIndex = idx),
+        items: const [
+          BottomNavigationBarItem(
+              icon: Icon(Icons.dashboard), label: 'Dashboard'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.receipt_long), label: 'Pesanan'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.kitchen), label: 'Stok & Resep'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.bar_chart), label: 'Laporan'),
+        ],
       ),
     );
   }

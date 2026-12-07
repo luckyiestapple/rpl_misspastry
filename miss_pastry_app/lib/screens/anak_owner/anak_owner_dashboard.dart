@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../config/app_theme.dart';
 import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
+import '../../widgets/pastry_ui.dart';
 import '../auth/login_screen.dart';
 
 class AnakOwnerDashboard extends StatefulWidget {
@@ -523,76 +523,50 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
       _buildStockTab(),
     ];
 
-    return Theme(
-      data: Theme.of(context).copyWith(
-        textTheme: GoogleFonts.poppinsTextTheme(Theme.of(context).textTheme),
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: PastryAppBar(
+        title: 'Miss Pastry',
+        subtitle: 'Dapur & Produksi H-1',
+        showBrandIcon: true,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout, color: AppColors.textBrown),
+            onPressed: () async {
+              await ApiService.logout();
+              if (!context.mounted) return;
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+                (route) => false,
+              );
+            },
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Miss Pastry',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textDark,
-                ),
-              ),
-              Text(
-                'Dapur & Produksi H-1',
-                style: TextStyle(fontSize: 10, color: Colors.grey),
-              ),
-            ],
-          ),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.logout, color: AppColors.textBrown),
-              onPressed: () async {
-                await ApiService.logout();
-                if (!context.mounted) return;
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
-                  (route) => false,
-                );
-              },
-            ),
-            const SizedBox(width: 8),
-          ],
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: AppColors.primary,
+        onPressed: _showManualOrderModal,
+        icon: const Icon(Icons.add_circle_outline, color: Colors.white),
+        label: const Text(
+          'Input Pesanan',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          backgroundColor: AppColors.primary,
-          onPressed: _showManualOrderModal,
-          icon: const Icon(Icons.add_circle_outline, color: Colors.white),
-          label: const Text(
-            'Input Pesanan Manual',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-          ),
-        ),
-        body: pages[_selectedIndex],
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: (idx) => setState(() => _selectedIndex = idx),
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: AppColors.primary,
-          unselectedItemColor: Colors.grey,
-          selectedFontSize: 10,
-          unselectedFontSize: 10,
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Beranda'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.receipt_long), label: 'Pesanan'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.kitchen), label: 'Produksi'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.inventory), label: 'Stok'),
-          ],
-        ),
+      ),
+      body: pages[_selectedIndex],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _selectedIndex,
+        onTap: (idx) => setState(() => _selectedIndex = idx),
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Beranda'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.receipt_long), label: 'Pesanan'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.kitchen), label: 'Produksi'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.inventory), label: 'Stok'),
+        ],
       ),
     );
   }
@@ -690,7 +664,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20)),
                   ),
-                  child: const Text('Pesanan Manual',
+                  child: const Text('Input Pesanan',
                       style: TextStyle(fontSize: 10, color: Colors.white)),
                 ),
               ],
@@ -829,7 +803,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
               onPressed: _showManualOrderModal,
               icon: const Icon(Icons.point_of_sale, color: AppColors.primary),
               label: const Text(
-                'Input Pesanan Manual (Pelanggan Offline)',
+                'Input Pesanan (Pelanggan Toko)',
                 style: TextStyle(
                   color: AppColors.primary,
                   fontWeight: FontWeight.bold,
@@ -951,7 +925,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                           onPressed: () async {
                             final res = await _store
                                 .confirmOrderPaid(order['id'] as String);
-                            if (!mounted) return;
+                            if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(res['message'] ?? 'Lunas'),

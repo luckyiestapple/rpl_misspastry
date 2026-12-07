@@ -659,8 +659,8 @@ class DummyDataStore extends ChangeNotifier {
   }) async {
     final res = await ApiService.put('/produksi/$idProduksi', {
       'status_produksi': 'SELESAI',
-      if (pemakaian != null) 'pemakaian': pemakaian,
-      if (catatan != null) 'catatan_kebutuhan_manual': catatan,
+      'pemakaian': ?pemakaian,
+      'catatan_kebutuhan_manual': ?catatan,
     });
     if (res is Map && res['status'] == true) {
       await fetchProductions();
@@ -914,7 +914,7 @@ class DummyDataStore extends ChangeNotifier {
         .toList();
 
     final payload = <String, dynamic>{
-      if (idProduk != null) 'id_produk': idProduk,
+      'id_produk': ?idProduk,
       'nama_resep': productName,
       'hasil_jadi': hasilJadi,
       'satuan_hasil': satuanHasil,
@@ -1020,8 +1020,8 @@ class DummyDataStore extends ChangeNotifier {
     bool? lihatResep,
   }) async {
     final res = await ApiService.put('/pengguna/$idPengguna/izin', {
-      if (aksesKeuangan != null) 'izin_akses_keuangan': aksesKeuangan,
-      if (lihatResep != null) 'izin_lihat_resep': lihatResep,
+      'izin_akses_keuangan': ?aksesKeuangan,
+      'izin_lihat_resep': ?lihatResep,
     });
     if (res is Map && res['status'] == true) {
       await fetchAnakOwnerList();

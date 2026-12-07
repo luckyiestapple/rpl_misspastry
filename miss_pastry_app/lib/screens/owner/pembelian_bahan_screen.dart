@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../config/app_theme.dart';
 import '../../services/dummy_data_store.dart';
+import '../../widgets/pastry_ui.dart';
 
 /// Halaman Pembelian Bahan Baku (Revisi Poin 5 - Owner)
 /// Owner mencatat pembelian bahan masuk yang langsung menambah stok gudang.
@@ -101,24 +102,9 @@ class _PembelianBahanScreenState extends State<PembelianBahanScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pembelian Bahan Baku',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
-              ),
-            ),
-            Text(
-              'Catat bahan masuk untuk menambah stok gudang',
-              style: TextStyle(fontSize: 10, color: Colors.grey),
-            ),
-          ],
-        ),
+      appBar: const PastryAppBar(
+        title: 'Pembelian Bahan Baku',
+        subtitle: 'Catat bahan masuk untuk menambah stok gudang',
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

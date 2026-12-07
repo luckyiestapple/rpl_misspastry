@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../config/app_theme.dart';
 import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
@@ -163,6 +162,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       setDialogState(() => isSubmitting = false);
                       if (res['success'] == true) {
                         Navigator.pop(ctx);
+                        if (!mounted) return;
                         setState(() {
                           _emailController.text = emailCtrl.text.trim();
                           _passwordController.text = passCtrl.text.trim();
@@ -195,12 +195,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Theme(
-      data: Theme.of(context).copyWith(
-        textTheme: GoogleFonts.poppinsTextTheme(Theme.of(context).textTheme),
-      ),
-      child: Scaffold(
-        backgroundColor: AppColors.background,
+    return Scaffold(
+      backgroundColor: AppColors.background,
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -386,7 +382,6 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 }

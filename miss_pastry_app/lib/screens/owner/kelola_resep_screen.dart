@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../config/app_theme.dart';
 import '../../services/dummy_data_store.dart';
+import '../../widgets/pastry_ui.dart';
 
 /// Halaman Kelola Resep (Revisi Poin 4 - Owner)
 /// Menentukan takaran bahan baku per produk kue agar stok otomatis berkurang saat produksi.
@@ -339,24 +340,9 @@ class _KelolaResepScreenState extends State<KelolaResepScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Kelola Resep & Takaran',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
-              ),
-            ),
-            Text(
-              'Otomatis memotong stok saat Anak Owner mulai produksi',
-              style: TextStyle(fontSize: 10, color: Colors.grey),
-            ),
-          ],
-        ),
+      appBar: const PastryAppBar(
+        title: 'Kelola Resep & Takaran',
+        subtitle: 'Otomatis memotong stok saat Anak Owner mulai produksi',
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primary,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../config/app_theme.dart';
 import '../../services/dummy_data_store.dart';
+import '../../widgets/pastry_ui.dart';
 
 /// Halaman Stock Opname (Revisi Poin 5 - Owner & Anak Owner)
 /// Pengecekan stok fisik di gudang dan penyesuaian otomatis jika ada selisih dengan stok sistem.
@@ -20,6 +21,7 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
   final DummyDataStore _store = DummyDataStore.instance;
   final Map<String, TextEditingController> _physicalControllers = {};
   final Map<String, TextEditingController> _noteControllers = {};
+  String _selectedIngredientId = 'ALL';
 
   @override
   void initState() {
@@ -121,24 +123,9 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Stock Opname Gudang',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
-              ),
-            ),
-            Text(
-              'Cocokkan stok sistem dengan stok fisik gudang',
-              style: TextStyle(fontSize: 10, color: Colors.grey),
-            ),
-          ],
-        ),
+      appBar: const PastryAppBar(
+        title: 'Stock Opname Gudang',
+        subtitle: 'Cocokkan stok sistem dengan stok fisik gudang',
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -165,12 +152,50 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _store.ingredients.length,
-              itemBuilder: (context, index) {
-                final ing = _store.ingredients[index];
+            if (_store.ingredients.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                initialValue: _selectedIngredientId == 'ALL' ||
+                        _store.ingredients
+                            .any((i) => i['id'] == _selectedIngredientId)
+                    ? _selectedIngredientId
+                    : 'ALL',
+                decoration: const InputDecoration(
+                  labelText: 'Pilih Bahan Baku untuk Stock Opname',
+                  prefixIcon:
+                      Icon(Icons.filter_list, color: AppColors.primary),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'ALL',
+                    child: Text(
+                        'Semua Bahan Baku (${_store.ingredients.length} item)'),
+                  ),
+                  ..._store.ingredients.map((ing) => DropdownMenuItem(
+                        value: ing['id'] as String,
+                        child: Text(
+                            '${ing['name']} (Sistem: ${_store.formatQuantity((ing['stock'] as num).toDouble(), ing['unit'] as String)})'),
+                      )),
+                ],
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() => _selectedIngredientId = val);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+            Builder(builder: (context) {
+              final displayedIngredients = _selectedIngredientId == 'ALL'
+                  ? _store.ingredients
+                  : _store.ingredients
+                      .where((i) => i['id'] == _selectedIngredientId)
+                      .toList();
+              return ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: displayedIngredients.length,
+                itemBuilder: (context, index) {
+                  final ing = displayedIngredients[index];
                 final id = ing['id'] as String;
                 final unit = ing['unit'] as String;
                 final systemStock = (ing['stock'] as num).toDouble();
@@ -279,7 +304,8 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
                   ),
                 );
               },
-            ),
+              );
+            }),
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,

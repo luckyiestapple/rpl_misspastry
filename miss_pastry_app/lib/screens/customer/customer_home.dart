@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../config/app_theme.dart';
 import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
 import '../../widgets/order_tracking_stepper.dart';
+import '../../widgets/pastry_ui.dart';
 import '../auth/login_screen.dart';
 
 class CustomerHome extends StatefulWidget {
@@ -487,89 +487,63 @@ class _CustomerHomeState extends State<CustomerHome> {
 
     final cartTotalQty = _store.cartTotalQty;
 
-    return Theme(
-      data: Theme.of(context).copyWith(
-        textTheme: GoogleFonts.poppinsTextTheme(Theme.of(context).textTheme),
-      ),
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: PastryAppBar(
+        title: 'Miss Pastry',
+        subtitle: 'Halo, Teman Manis! Mau pesan kue apa hari ini? 🥐',
+        showBrandIcon: true,
+        actions: [
+          Stack(
+            alignment: Alignment.center,
             children: [
-              Text(
-                'Miss Pastry',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textDark,
-                ),
+              IconButton(
+                icon: const Icon(Icons.shopping_cart_outlined,
+                    color: AppColors.textDark),
+                onPressed: () => setState(() => _selectedIndex = 1),
               ),
-              Text(
-                'Halo, Teman Manis! Mau pesan kue apa hari ini? 🥐',
-                style: TextStyle(fontSize: 10, color: Colors.grey),
-              ),
-            ],
-          ),
-          actions: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.shopping_cart_outlined,
-                      color: AppColors.textDark),
-                  onPressed: () => setState(() => _selectedIndex = 1),
-                ),
-                if (cartTotalQty > 0)
-                  Positioned(
-                    right: 8,
-                    top: 8,
-                    child: CircleAvatar(
-                      radius: 8,
-                      backgroundColor: AppColors.primary,
-                      child: Text(
-                        '$cartTotalQty',
-                        style:
-                            const TextStyle(fontSize: 9, color: Colors.white),
-                      ),
+              if (cartTotalQty > 0)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: CircleAvatar(
+                    radius: 8,
+                    backgroundColor: AppColors.primary,
+                    child: Text(
+                      '$cartTotalQty',
+                      style:
+                          const TextStyle(fontSize: 9, color: Colors.white),
                     ),
                   ),
-              ],
-            ),
-            IconButton(
-              icon: const Icon(Icons.logout, color: AppColors.textBrown),
-              onPressed: () async {
-                await ApiService.logout();
-                if (!context.mounted) return;
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
-                  (route) => false,
-                );
-              },
-            ),
-          ],
-        ),
-        body: pages[_selectedIndex],
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: (idx) => setState(() => _selectedIndex = idx),
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: AppColors.primary,
-          unselectedItemColor: Colors.grey,
-          selectedFontSize: 10,
-          unselectedFontSize: 10,
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Beranda'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.shopping_cart), label: 'Keranjang'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.receipt), label: 'Pesanan'),
-            BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
-          ],
-        ),
+                ),
+            ],
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout, color: AppColors.textBrown),
+            onPressed: () async {
+              await ApiService.logout();
+              if (!context.mounted) return;
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+                (route) => false,
+              );
+            },
+          ),
+        ],
+      ),
+      body: pages[_selectedIndex],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _selectedIndex,
+        onTap: (idx) => setState(() => _selectedIndex = idx),
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Beranda'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.shopping_cart), label: 'Keranjang'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.receipt), label: 'Pesanan'),
+          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
+        ],
       ),
     );
   }
@@ -1191,7 +1165,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                             onPressed: () async {
                               final res = await _store
                                   .markCourierOrdered(order['id'] as String);
-                              if (!mounted) return;
+                              if (!context.mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
@@ -1218,7 +1192,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                             onPressed: () async {
                               final res = await _store
                                   .confirmOrderReceived(order['id'] as String);
-                              if (!mounted) return;
+                              if (!context.mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(res['message'] ??
