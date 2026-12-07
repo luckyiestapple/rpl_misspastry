@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../config/app_theme.dart';
 import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
+import '../../widgets/pastry_ui.dart';
 import '../anak_owner/anak_owner_dashboard.dart';
 import '../customer/customer_home.dart';
 import '../owner/owner_dashboard.dart';
@@ -204,52 +205,25 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppColors.creamSurface, AppColors.warmPeach],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.accent, width: 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.14),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: const Center(
-                      child: Icon(Icons.cake, size: 44, color: AppColors.primary),
-                    ),
-                  ),
+                  const MissPastryLogo(size: 138, showText: true),
                   const SizedBox(height: 16),
-                  Text(
-                    'Miss Pastry',
-                    style: AppTheme.editorialDisplay(
-                      fontSize: 30,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 4),
+                        horizontal: 14, vertical: 5),
                     decoration: BoxDecoration(
-                      color: AppColors.warmPeach,
+                      color: AppColors.logoCream.withValues(alpha: 0.7),
                       borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: AppColors.secondary.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: const Text(
-                      'ARTISANAL PATISSERIE & BAKERY',
+                      'RUMAH KUE • ARTISANAL PATISSERIE',
                       style: TextStyle(
                         fontSize: 10,
                         letterSpacing: 1.2,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.logoInk,
                       ),
                     ),
                   ),

@@ -42,20 +42,7 @@ class PastryAppBar extends StatelessWidget implements PreferredSizeWidget {
       title: Row(
         children: [
           if (showBrandIcon) ...[
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                shape: BoxShape.circle,
-                border: Border.all(color: AppColors.accent, width: 1.5),
-              ),
-              child: const Icon(
-                Icons.cake,
-                size: 18,
-                color: AppColors.primary,
-              ),
-            ),
+            const MissPastryLogo(size: 38, showText: false),
             const SizedBox(width: 10),
           ],
           Expanded(
@@ -68,9 +55,9 @@ class PastryAppBar extends StatelessWidget implements PreferredSizeWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: title == 'Miss Pastry'
-                      ? AppTheme.editorialDisplay(
-                          fontSize: 18,
-                          color: AppColors.textDark,
+                      ? AppTheme.logoScript(
+                          fontSize: 17,
+                          color: AppColors.logoInk,
                         )
                       : const TextStyle(
                           fontSize: 16,
@@ -170,7 +157,7 @@ class PastryHeroBanner extends StatelessWidget {
               height: 72,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppColors.accent.withValues(alpha: 0.14),
+                color: AppColors.logoCream.withValues(alpha: 0.18),
               ),
             ),
           ),
@@ -285,5 +272,184 @@ class PastrySectionHeader extends StatelessWidget {
         ?trailing,
       ],
     );
+  }
+}
+
+/// Logo resmi Miss Pastry "Rumah kue" sesuai identitas merek owner:
+/// lingkaran cream hangat (#F5DFB5) dengan ilustrasi pie mengepul dan tipografi brush script.
+class MissPastryLogo extends StatelessWidget {
+  final double size;
+  final bool showText;
+
+  const MissPastryLogo({
+    super.key,
+    this.size = 136,
+    this.showText = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppColors.logoCream,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: AppColors.secondary.withValues(alpha: 0.45),
+          width: showText ? 2 : 1.3,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.logoInk.withValues(alpha: 0.12),
+            blurRadius: showText ? 16 : 6,
+            offset: Offset(0, showText ? 6 : 2),
+          ),
+        ],
+      ),
+      child: showText
+          ? Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: size * 0.08,
+                vertical: size * 0.11,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: size * 0.44,
+                    height: size * 0.34,
+                    child: CustomPaint(
+                      painter: _MissPastryPiePainter(
+                        color: AppColors.logoInk,
+                        strokeWidth: size * 0.017,
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: size * 0.02),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Miss Pastry',
+                      style: AppTheme.logoScript(
+                        fontSize: size * 0.165,
+                        color: AppColors.logoInk,
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: const Alignment(0.32, 0),
+                    child: Text(
+                      'Rumah kue',
+                      style: TextStyle(
+                        fontSize: size * 0.082,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.logoInk,
+                        height: 0.95,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Center(
+              child: SizedBox(
+                width: size * 0.64,
+                height: size * 0.56,
+                child: CustomPaint(
+                  painter: _MissPastryPiePainter(
+                    color: AppColors.logoInk,
+                    strokeWidth: (size * 0.045).clamp(1.2, 2.2),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _MissPastryPiePainter extends CustomPainter {
+  final Color color;
+  final double strokeWidth;
+
+  const _MissPastryPiePainter({
+    required this.color,
+    this.strokeWidth = 2.0,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final w = size.width;
+    final h = size.height;
+
+    // 3 garis uap hangat bergelombang di atas pie
+    for (final xRatio in [0.39, 0.50, 0.61]) {
+      final sx = w * xRatio;
+      final steam = Path()
+        ..moveTo(sx, h * 0.32)
+        ..cubicTo(
+          sx - w * 0.04,
+          h * 0.23,
+          sx + w * 0.04,
+          h * 0.15,
+          sx,
+          h * 0.05,
+        );
+      canvas.drawPath(steam, paint);
+    }
+
+    // Kubah atas pie
+    final dome = Path()
+      ..moveTo(w * 0.16, h * 0.62)
+      ..quadraticBezierTo(w * 0.50, h * 0.31, w * 0.84, h * 0.62);
+    canvas.drawPath(dome, paint);
+
+    // 3 garis ventilasi kecil di kubah pie
+    for (final vx in [0.43, 0.50, 0.57]) {
+      canvas.drawLine(
+        Offset(w * vx, h * 0.52),
+        Offset(w * (vx + 0.03), h * 0.47),
+        paint,
+      );
+    }
+
+    // Pinggiran pastry bergelombang (scalloped rim)
+    final rim = Path()
+      ..moveTo(w * 0.12, h * 0.64)
+      ..quadraticBezierTo(w * 0.16, h * 0.57, w * 0.25, h * 0.64)
+      ..quadraticBezierTo(w * 0.34, h * 0.72, w * 0.44, h * 0.66)
+      ..quadraticBezierTo(w * 0.52, h * 0.72, w * 0.62, h * 0.65)
+      ..quadraticBezierTo(w * 0.72, h * 0.71, w * 0.80, h * 0.64)
+      ..quadraticBezierTo(w * 0.86, h * 0.58, w * 0.88, h * 0.64)
+      ..quadraticBezierTo(w * 0.88, h * 0.72, w * 0.81, h * 0.73);
+    canvas.drawPath(rim, paint);
+
+    // Pinggiran kiri penutup ke mangkuk pie
+    final leftLip = Path()
+      ..moveTo(w * 0.12, h * 0.64)
+      ..quadraticBezierTo(w * 0.10, h * 0.71, w * 0.18, h * 0.73);
+    canvas.drawPath(leftLip, paint);
+
+    // Mangkuk / loyang pie di bagian bawah
+    final dish = Path()
+      ..moveTo(w * 0.18, h * 0.73)
+      ..lineTo(w * 0.26, h * 0.88)
+      ..quadraticBezierTo(w * 0.28, h * 0.92, w * 0.34, h * 0.92)
+      ..lineTo(w * 0.66, h * 0.92)
+      ..quadraticBezierTo(w * 0.72, h * 0.92, w * 0.74, h * 0.88)
+      ..lineTo(w * 0.82, h * 0.73);
+    canvas.drawPath(dish, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MissPastryPiePainter oldDelegate) {
+    return oldDelegate.color != color || oldDelegate.strokeWidth != strokeWidth;
   }
 }

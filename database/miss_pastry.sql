@@ -67,7 +67,8 @@ CREATE TABLE `detail_keranjang` (
   `id_keranjang` int(10) UNSIGNED NOT NULL,
   `id_produk` int(10) UNSIGNED NOT NULL,
   `jumlah` int(10) UNSIGNED NOT NULL,
-  `subtotal` decimal(12,2) NOT NULL
+  `subtotal` decimal(12,2) NOT NULL,
+  `catatan_item` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -82,7 +83,8 @@ CREATE TABLE `detail_pesanan` (
   `id_produk` int(10) UNSIGNED NOT NULL,
   `jumlah` int(10) UNSIGNED NOT NULL,
   `harga_satuan_saat_pesan` decimal(12,2) NOT NULL,
-  `subtotal` decimal(12,2) NOT NULL
+  `subtotal` decimal(12,2) NOT NULL,
+  `catatan_item` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------

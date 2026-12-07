@@ -2,6 +2,7 @@
 
 namespace App\Controllers\Api;
 
+use App\Libraries\CatalogService;
 use App\Models\ProdukModel;
 
 class ProdukController extends BaseApiController
@@ -18,11 +19,12 @@ class ProdukController extends BaseApiController
     /** SD-03 katalog (semua role) & daftar produk SD-04 (Owner melihat semua status). */
     public function index()
     {
+        CatalogService::ensureDefaultCatalog(db_connect());
         $model = new ProdukModel();
         if ($this->pengguna()['role'] !== 'OWNER') {
             $model->where('status_ketersediaan', 'TERSEDIA');
         }
-        return $this->ok($model->orderBy('nama_kue')->findAll());
+        return $this->ok($model->orderBy('id_produk', 'ASC')->findAll());
     }
 
     /** SD-03 detail produk. Produk nonaktif tidak terlihat oleh selain Owner. */
@@ -33,6 +35,26 @@ class ProdukController extends BaseApiController
             return $this->gagal('Produk tidak ditemukan.', 404);
         }
         return $this->ok($produk);
+    }
+
+    /** GET /api/produk/gambar/{namaFile} — menyajikan foto produk statis dengan header CORS */
+    public function gambar($namaFile = null)
+    {
+        $aman = basename((string) $namaFile);
+        if ($aman === '' || ! preg_match('/^[a-zA-Z0-9._-]+$/', $aman)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $path = FCPATH . 'images' . DIRECTORY_SEPARATOR . 'produk' . DIRECTORY_SEPARATOR . $aman;
+        if (! is_file($path)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $mime = mime_content_type($path) ?: 'image/jpeg';
+        return $this->response
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Cache-Control', 'public, max-age=86400')
+            ->setBody((string) file_get_contents($path));
     }
 
     /** SD-04 tambah produk (Owner). */

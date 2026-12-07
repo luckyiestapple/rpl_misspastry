@@ -2,6 +2,7 @@
 
 namespace App\Controllers\Api;
 
+use App\Libraries\CatalogService;
 use App\Libraries\ProduksiService;
 
 class PesananController extends BaseApiController
@@ -187,6 +188,7 @@ class PesananController extends BaseApiController
         }
 
         $db = db_connect();
+        CatalogService::ensureCatatanItemColumns($db);
         $keranjang = $db->table('keranjang')
             ->where('id_customer', $customer['id_customer'])
             ->get()
@@ -208,11 +210,22 @@ class PesananController extends BaseApiController
         }
 
         $totalTransaksi = 0;
+        $ringkasanPilihan = [];
         foreach ($items as $item) {
             if ($item['status_ketersediaan'] !== 'TERSEDIA') {
                 return $this->gagal("Produk '{$item['nama_kue']}' sedang tidak tersedia.", 400);
             }
             $totalTransaksi += (float) $item['harga'] * (int) $item['jumlah'];
+            $catItem = trim((string) ($item['catatan_item'] ?? ''));
+            if ($catItem !== '') {
+                $ringkasanPilihan[] = "{$item['nama_kue']} ({$item['jumlah']}x): {$catItem}";
+            }
+        }
+
+        $catatanPesanan = trim((string) ($data['catatan_pesanan'] ?? ''));
+        if (! empty($ringkasanPilihan)) {
+            $pilihanStr = implode(' | ', $ringkasanPilihan);
+            $catatanPesanan = $catatanPesanan !== '' ? "{$catatanPesanan} • {$pilihanStr}" : $pilihanStr;
         }
 
         $sekarang = date('Y-m-d H:i:s');
@@ -223,7 +236,7 @@ class PesananController extends BaseApiController
             'sumber_pesanan'    => 'Aplikasi',
             'tanggal_pemesanan' => $sekarang,
             'tanggal_kebutuhan' => $data['tanggal_kebutuhan'],
-            'catatan_pesanan'   => $data['catatan_pesanan'] ?? null,
+            'catatan_pesanan'   => $catatanPesanan !== '' ? $catatanPesanan : null,
             'total_transaksi'   => $totalTransaksi,
             'status_pesanan'    => 'PESANAN_DITERIMA',
         ]);
@@ -238,6 +251,7 @@ class PesananController extends BaseApiController
                 'jumlah'                  => $jumlah,
                 'harga_satuan_saat_pesan' => $hargaSatuan,
                 'subtotal'                => $hargaSatuan * $jumlah,
+                'catatan_item'            => $item['catatan_item'] ?? null,
             ]);
         }
 

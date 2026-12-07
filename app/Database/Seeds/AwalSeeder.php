@@ -2,6 +2,7 @@
 
 namespace App\Database\Seeds;
 
+use App\Libraries\CatalogService;
 use CodeIgniter\Database\Seeder;
 
 /**
@@ -46,13 +47,7 @@ class AwalSeeder extends Seeder
         }
 
         if ($this->db->table('produk')->countAllResults() === 0) {
-            $this->db->table('produk')->insertBatch([
-                ['nama_kue' => 'Brownies Coklat', 'kategori' => 'Brownies', 'harga' => 45000, 'deskripsi' => 'Brownies coklat panggang', 'status_ketersediaan' => 'TERSEDIA', 'created_at' => $now, 'updated_at' => $now],
-                ['nama_kue' => 'Bolu Pandan', 'kategori' => 'Bolu', 'harga' => 38000, 'deskripsi' => 'Bolu pandan lembut', 'status_ketersediaan' => 'TERSEDIA', 'created_at' => $now, 'updated_at' => $now],
-                ['nama_kue' => 'Cheesecake Mini', 'kategori' => 'Cheesecake', 'harga' => 55000, 'deskripsi' => 'Cheesecake porsi kecil', 'status_ketersediaan' => 'TERSEDIA', 'created_at' => $now, 'updated_at' => $now],
-                ['nama_kue' => 'Donat Klasik', 'kategori' => 'Donat', 'harga' => 25000, 'deskripsi' => 'Donat empuk tabur gula halus / glaze coklat (isi 6)', 'status_ketersediaan' => 'TERSEDIA', 'created_at' => $now, 'updated_at' => $now],
-                ['nama_kue' => 'Kue Musiman (nonaktif)', 'kategori' => 'Lainnya', 'harga' => 60000, 'deskripsi' => 'Untuk uji produk nonaktif', 'status_ketersediaan' => 'TIDAK_TERSEDIA', 'created_at' => $now, 'updated_at' => $now],
-            ]);
+            $this->db->table('produk')->insertBatch(CatalogService::defaultCatalogProducts($now));
         }
 
         if ($this->db->table('stok_bahan')->countAllResults() === 0) {

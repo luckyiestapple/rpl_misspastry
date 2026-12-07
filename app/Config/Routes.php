@@ -13,6 +13,7 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
 
     // Publik
     $routes->get('health', 'HealthController::index');
+    $routes->get('produk/gambar/(:segment)', 'ProdukController::gambar/$1');
     $routes->post('auth/register', 'AuthController::register');   // SD-02 Registrasi
     $routes->post('auth/login', 'AuthController::login');         // SD-01 Login
 

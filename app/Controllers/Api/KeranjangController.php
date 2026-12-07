@@ -2,6 +2,8 @@
 
 namespace App\Controllers\Api;
 
+use App\Libraries\CatalogService;
+
 class KeranjangController extends BaseApiController
 {
     private function ambilCustomer()
@@ -42,9 +44,10 @@ class KeranjangController extends BaseApiController
 
         $idKeranjang = $this->ambilAtauBuatKeranjang((int) $customer['id_customer']);
         $db = db_connect();
+        CatalogService::ensureCatatanItemColumns($db);
 
         $items = $db->table('detail_keranjang dk')
-            ->select('dk.id_detail_keranjang, dk.id_produk, p.nama_kue, p.kategori, p.harga, p.foto_url, dk.jumlah, dk.subtotal')
+            ->select('dk.id_detail_keranjang, dk.id_produk, p.nama_kue, p.kategori, p.harga, p.foto_url, dk.jumlah, dk.subtotal, dk.catatan_item')
             ->join('produk p', 'p.id_produk = dk.id_produk')
             ->where('dk.id_keranjang', $idKeranjang)
             ->get()
@@ -67,8 +70,9 @@ class KeranjangController extends BaseApiController
 
         $data = $this->input();
         $rules = [
-            'id_produk' => 'required|is_natural_no_zero',
-            'jumlah'    => 'required|is_natural_no_zero',
+            'id_produk'    => 'required|is_natural_no_zero',
+            'jumlah'       => 'required|is_natural_no_zero',
+            'catatan_item' => 'permit_empty',
         ];
         if (! $this->validateData($data, $rules)) {
             return $this->gagal('Data keranjang tidak valid.', 422, $this->validator->getErrors());
@@ -80,6 +84,7 @@ class KeranjangController extends BaseApiController
         }
 
         $db = db_connect();
+        CatalogService::ensureCatatanItemColumns($db);
         $produk = $db->table('produk')
             ->where('id_produk', $data['id_produk'])
             ->where('status_ketersediaan', 'TERSEDIA')
@@ -90,12 +95,21 @@ class KeranjangController extends BaseApiController
             return $this->gagal('Produk tidak ditemukan atau sedang tidak tersedia.', 404);
         }
 
+        $catatanItem = trim((string) ($data['catatan_item'] ?? ''));
         $idKeranjang = $this->ambilAtauBuatKeranjang((int) $customer['id_customer']);
-        $cekItem = $db->table('detail_keranjang')
+
+        $builder = $db->table('detail_keranjang')
             ->where('id_keranjang', $idKeranjang)
-            ->where('id_produk', $produk['id_produk'])
-            ->get()
-            ->getRowArray();
+            ->where('id_produk', $produk['id_produk']);
+        if ($catatanItem === '') {
+            $builder->groupStart()
+                ->where('catatan_item', null)
+                ->orWhere('catatan_item', '')
+            ->groupEnd();
+        } else {
+            $builder->where('catatan_item', $catatanItem);
+        }
+        $cekItem = $builder->get()->getRowArray();
 
         if ($cekItem) {
             $jumlahBaru = (int) $cekItem['jumlah'] + (int) $data['jumlah'];
@@ -116,6 +130,7 @@ class KeranjangController extends BaseApiController
                 'id_produk'    => $produk['id_produk'],
                 'jumlah'       => $jumlah,
                 'subtotal'     => $subtotal,
+                'catatan_item' => $catatanItem !== '' ? $catatanItem : null,
             ]);
         }
 

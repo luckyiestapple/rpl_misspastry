@@ -6,6 +6,8 @@ class AppColors {
   static const Color primary = Color(0xFFC76B54);
   static const Color secondary = Color(0xFFD49A89);
   static const Color accent = Color(0xFFF2C6C2);
+  static const Color logoCream = Color(0xFFF5DFB5);
+  static const Color logoInk = Color(0xFF3A2D25);
   static const Color background = Color(0xFFFDF5F5);
   static const Color surface = Colors.white;
   static const Color creamSurface = Color(0xFFFAF0EC);
@@ -29,6 +31,17 @@ class AppTheme {
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
+    );
+  }
+
+  static TextStyle logoScript({
+    double fontSize = 22,
+    Color color = AppColors.logoInk,
+  }) {
+    return GoogleFonts.pacifico(
+      fontSize: fontSize,
+      color: color,
+      height: 1.15,
     );
   }
 

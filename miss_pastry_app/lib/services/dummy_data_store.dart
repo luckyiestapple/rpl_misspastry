@@ -7,6 +7,156 @@ class DummyDataStore extends ChangeNotifier {
   DummyDataStore._internal();
   static final DummyDataStore instance = DummyDataStore._internal();
 
+  static const List<Map<String, String>> officialCakeChoices = [
+    {
+      'name': 'Eclair',
+      'desc': 'Kue sus lembut dengan topping cokelat bergaris.',
+      'image': 'assets/images/cake_tray_1.jpg',
+    },
+    {
+      'name': 'Risoles',
+      'desc': 'Risoles gurih renyah berisi ragout / isian lezat.',
+      'image': 'assets/images/nampan_pie_nenas.jpg',
+    },
+    {
+      'name': 'Minirollcake Mocca',
+      'desc': 'Roll cake mini rasa mocca bergaris krim putih.',
+      'image': 'assets/images/nampan_besar.jpg',
+    },
+    {
+      'name': 'Minitart Mocca',
+      'desc': 'Tart mini lembut dengan krim mocca klasik.',
+      'image': 'assets/images/cake_tray_1.jpg',
+    },
+    {
+      'name': 'Pie Buah',
+      'desc': 'Pie renyah berisi vla dan buah stroberi, kiwi, serta anggur.',
+      'image': 'assets/images/nampan_sedang.jpg',
+    },
+    {
+      'name': 'Pie Nenas',
+      'desc': 'Pie renyah dengan isian selai nanas manis dan kismis.',
+      'image': 'assets/images/nampan_pie_nenas.jpg',
+    },
+    {
+      'name': 'Lapis Kanji',
+      'desc': 'Kue lapis pandan hijau-putih kenyal dengan daun pandan.',
+      'image': 'assets/images/lapis_kanji.jpg',
+    },
+    {
+      'name': 'Chic Samosa',
+      'desc': 'Samosa renyah berbentuk segitiga kuning isi ayam gurih.',
+      'image': 'assets/images/snackbox_samosa.jpg',
+    },
+    {
+      'name': 'Lemper',
+      'desc': 'Ketan pulen isi ayam suwir berbalut daun pandan.',
+      'image': 'assets/images/snackbox_4.jpg',
+    },
+    {
+      'name': 'Pudding Oreo',
+      'desc': 'Puding susu lembut bertabur remahan Oreo dan cokelat.',
+      'image': 'assets/images/pudding_oreo.jpg',
+    },
+  ];
+
+  static Map<String, dynamic> packageConfigForProduct(
+      Map<String, dynamic> product) {
+    final name = (product['name'] ?? '').toString().toLowerCase();
+    final cat = (product['category'] ?? '').toString().toLowerCase();
+
+    if (cat == 'nampan' || name.contains('nampan')) {
+      final isBesar = name.contains('besar') || name.contains('56');
+      return {
+        'isCustomizable': true,
+        'packageType': isBesar ? 'Nampan Besar' : 'Nampan Sedang',
+        'minKinds': 1,
+        'maxKinds': 4,
+        'totalPieces': isBesar ? 56 : 36,
+        'isExactKinds': false,
+      };
+    }
+
+    if (cat == 'cake tray' || name.contains('cake tray')) {
+      return {
+        'isCustomizable': true,
+        'packageType': 'Cake Tray',
+        'minKinds': 1,
+        'maxKinds': 4,
+        'totalPieces': 36,
+        'isExactKinds': false,
+      };
+    }
+
+    if (cat == 'snackbox' || name.contains('snackbox') || name.contains('snack box')) {
+      int exactCount = 4;
+      if (name.contains('2')) {
+        exactCount = 2;
+      } else if (name.contains('3')) {
+        exactCount = 3;
+      }
+      return {
+        'isCustomizable': true,
+        'packageType': 'Snackbox Isi $exactCount',
+        'minKinds': exactCount,
+        'maxKinds': exactCount,
+        'totalPieces': exactCount,
+        'isExactKinds': true,
+      };
+    }
+
+    return {
+      'isCustomizable': false,
+      'packageType': 'Satuan',
+      'minKinds': 0,
+      'maxKinds': 0,
+      'totalPieces': 1,
+      'isExactKinds': false,
+    };
+  }
+
+  static String resolveProductAsset(Map<String, dynamic> product) {
+    final fotoUrl = (product['fotoUrl'] ?? '').toString().trim();
+    if (fotoUrl.startsWith('assets/')) {
+      return fotoUrl;
+    }
+    final name = (product['name'] ?? '').toString().toLowerCase();
+    final cat = (product['category'] ?? '').toString().toLowerCase();
+
+    if (name.contains('nampan') && name.contains('besar')) {
+      return 'assets/images/nampan_besar.jpg';
+    }
+    if (name.contains('nampan') || cat == 'nampan') {
+      return 'assets/images/nampan_sedang.jpg';
+    }
+    if (name.contains('cake tray') || cat == 'cake tray') {
+      return 'assets/images/cake_tray_1.jpg';
+    }
+    if (name.contains('snackbox') || cat == 'snackbox') {
+      if (name.contains('2')) return 'assets/images/snackbox_2_3.jpg';
+      if (name.contains('3')) return 'assets/images/snackbox_samosa.jpg';
+      return 'assets/images/snackbox_4.jpg';
+    }
+    if (name.contains('pudding') || name.contains('oreo')) {
+      return 'assets/images/pudding_oreo.jpg';
+    }
+    if (name.contains('lapis')) {
+      return 'assets/images/lapis_kanji.jpg';
+    }
+    return 'assets/images/cake_tray_2.jpg';
+  }
+
+  static String resolveProductNetworkUrl(Map<String, dynamic> product) {
+    final assetPath = resolveProductAsset(product);
+    final fileName = assetPath.split('/').last;
+    return '${ApiService.baseUrl}/produk/gambar/$fileName';
+  }
+
+  static String resolveCakeNetworkUrl(String assetPath) {
+    final fileName = assetPath.split('/').last;
+    return '${ApiService.baseUrl}/produk/gambar/$fileName';
+  }
+
   static const List<String> orderStatuses = [
     'Pesanan Diterima',
     'Menunggu Produksi',
@@ -420,9 +570,12 @@ class DummyDataStore extends ChangeNotifier {
             'id_detail_keranjang': m['id_detail_keranjang'],
             'id': idProduk,
             'name': m['nama_kue'] ?? '-',
+            'category': m['kategori'] ?? '',
             'price': double.tryParse(m['harga'].toString())?.toInt() ?? 0,
             'qty': int.tryParse(m['jumlah'].toString()) ?? 1,
             'subtotal': double.tryParse(m['subtotal'].toString())?.toInt() ?? 0,
+            'notes': m['catatan_item']?.toString() ?? '',
+            'fotoUrl': m['foto_url']?.toString() ?? '',
             'color': matched?['color'] ?? palette[idx % palette.length],
           };
         }));
@@ -430,8 +583,11 @@ class DummyDataStore extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>> addToCart(Map<String, dynamic> product,
-      {int jumlah = 1}) async {
+  Future<Map<String, dynamic>> addToCart(
+    Map<String, dynamic> product, {
+    int jumlah = 1,
+    String catatanItem = '',
+  }) async {
     try {
       final idProduk = int.tryParse(product['id'].toString());
       if (idProduk == null) {
@@ -440,6 +596,7 @@ class DummyDataStore extends ChangeNotifier {
       final res = await ApiService.post('/keranjang', {
         'id_produk': idProduk,
         'jumlah': jumlah,
+        if (catatanItem.trim().isNotEmpty) 'catatan_item': catatanItem.trim(),
       });
       if (res is Map && res['status'] == true) {
         await fetchCart();
@@ -675,7 +832,7 @@ class DummyDataStore extends ChangeNotifier {
     try {
       final res = await ApiService.post('/pesanan/konfirmasi-antrian', {
         'kode_antrian': kodeAntrian.trim(),
-        if (rawId != null) 'id_pesanan': rawId,
+        'id_pesanan': ?rawId,
         if (namaKurir != null && namaKurir.trim().isNotEmpty)
           'nama_kurir': namaKurir.trim(),
       });

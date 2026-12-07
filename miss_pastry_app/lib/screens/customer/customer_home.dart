@@ -41,8 +41,16 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _addToCart(Map<String, dynamic> product) async {
-    final res = await _store.addToCart(product, jumlah: 1);
+  Future<void> _addToCart(
+    Map<String, dynamic> product, {
+    int jumlah = 1,
+    String catatanItem = '',
+  }) async {
+    final res = await _store.addToCart(
+      product,
+      jumlah: jumlah,
+      catatanItem: catatanItem,
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -55,6 +63,401 @@ class _CustomerHomeState extends State<CustomerHome> {
             res['success'] == true ? AppColors.primary : Colors.red,
         duration: const Duration(seconds: 2),
       ),
+    );
+  }
+
+  void _onProductTap(Map<String, dynamic> product) {
+    final cfg = DummyDataStore.packageConfigForProduct(product);
+    if (cfg['isCustomizable'] == true) {
+      _showPackageCakePickerSheet(product, cfg);
+    } else {
+      _addToCart(product);
+    }
+  }
+
+  String _formatPackageCakeSummary(
+    Map<String, dynamic> cfg,
+    List<String> selectedCakes,
+  ) {
+    if (selectedCakes.isEmpty) return '';
+    final isExact = cfg['isExactKinds'] == true;
+    final totalPieces = cfg['totalPieces'] as int;
+    final packageType = cfg['packageType'] as String;
+
+    if (isExact) {
+      return '$packageType: ${selectedCakes.join(', ')}';
+    }
+
+    final count = selectedCakes.length;
+    final basePerKind = totalPieces ~/ count;
+    final remainder = totalPieces % count;
+    final parts = <String>[];
+    for (int i = 0; i < count; i++) {
+      final pcs = basePerKind + (i < remainder ? 1 : 0);
+      parts.add('${selectedCakes[i]} ($pcs)');
+    }
+    return '$packageType ($totalPieces pcs, $count macam): ${parts.join(', ')}';
+  }
+
+  Widget _buildPastryPhoto(
+    String assetPath, {
+    required String networkUrl,
+    double? width,
+    double? height,
+    required Widget fallback,
+  }) {
+    return Image.asset(
+      assetPath,
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => Image.network(
+        networkUrl,
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+        headers: const {'ngrok-skip-browser-warning': 'true'},
+        errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
+
+  void _showPackageCakePickerSheet(
+    Map<String, dynamic> product,
+    Map<String, dynamic> cfg,
+  ) {
+    final int minKinds = cfg['minKinds'] as int;
+    final int maxKinds = cfg['maxKinds'] as int;
+    final int totalPieces = cfg['totalPieces'] as int;
+    final bool isExact = cfg['isExactKinds'] == true;
+    final List<String> selectedCakes = [];
+    int qty = 1;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final isValidCount = selectedCakes.length >= minKinds &&
+                selectedCakes.length <= maxKinds;
+            final summary = _formatPackageCakeSummary(cfg, selectedCakes);
+
+            return SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.86,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: _buildPastryPhoto(
+                            DummyDataStore.resolveProductAsset(product),
+                            networkUrl:
+                                DummyDataStore.resolveProductNetworkUrl(product),
+                            width: 56,
+                            height: 56,
+                            fallback: Container(
+                              width: 56,
+                              height: 56,
+                              color: AppColors.warmPeach,
+                              child: const Icon(Icons.cake,
+                                  color: AppColors.primary),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                product['name'] as String,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textDark,
+                                ),
+                              ),
+                              Text(
+                                _store.formatRupiah(product['price'] as int),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.logoCream.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: AppColors.secondary.withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              isExact
+                                  ? 'Pilih tepat $maxKinds macam kue untuk snackbox ini.'
+                                  : 'Pilih 1–$maxKinds macam kue (total ±$totalPieces kue).',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.logoInk,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isValidCount
+                                  ? AppColors.softGreen
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${selectedCakes.length}/$maxKinds macam',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isValidCount
+                                    ? Colors.green
+                                    : AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: DummyDataStore.officialCakeChoices.length,
+                        itemBuilder: (context, index) {
+                          final cake =
+                              DummyDataStore.officialCakeChoices[index];
+                          final cakeName = cake['name']!;
+                          final isSelected = selectedCakes.contains(cakeName);
+
+                          return InkWell(
+                            onTap: () {
+                              if (isSelected) {
+                                setSheetState(
+                                    () => selectedCakes.remove(cakeName));
+                              } else {
+                                if (selectedCakes.length >= maxKinds) {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                          'Maksimal $maxKinds macam kue untuk paket ini.'),
+                                      backgroundColor: Colors.orange,
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setSheetState(
+                                    () => selectedCakes.add(cakeName));
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? AppColors.creamSurface
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? AppColors.primary
+                                      : AppColors.border,
+                                  width: isSelected ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: _buildPastryPhoto(
+                                      cake['image']!,
+                                      networkUrl:
+                                          DummyDataStore.resolveCakeNetworkUrl(
+                                              cake['image']!),
+                                      width: 48,
+                                      height: 48,
+                                      fallback: Container(
+                                        width: 48,
+                                        height: 48,
+                                        color: AppColors.warmPeach,
+                                        child: const Icon(Icons.cake,
+                                            color: AppColors.primary),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cakeName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: AppColors.textDark,
+                                          ),
+                                        ),
+                                        Text(
+                                          cake['desc']!,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AppColors.textBrown,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(
+                                    isSelected
+                                        ? Icons.check_circle
+                                        : Icons.add_circle_outline,
+                                    color: isSelected
+                                        ? AppColors.primary
+                                        : AppColors.secondary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    if (summary.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Text(
+                          summary,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        const Text('Jumlah Paket:',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w600, fontSize: 13)),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          onPressed: qty > 1
+                              ? () => setSheetState(() => qty--)
+                              : null,
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                        Text('$qty',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15)),
+                        IconButton(
+                          onPressed: () => setSheetState(() => qty++),
+                          icon: const Icon(Icons.add_circle_outline,
+                              color: AppColors.primary),
+                        ),
+                        const Spacer(),
+                        Text(
+                          _store.formatRupiah((product['price'] as int) * qty),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isValidCount
+                              ? AppColors.primary
+                              : Colors.grey.shade400,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24)),
+                        ),
+                        onPressed: isValidCount
+                            ? () async {
+                                Navigator.pop(ctx);
+                                await _addToCart(
+                                  product,
+                                  jumlah: qty,
+                                  catatanItem: summary,
+                                );
+                              }
+                            : () {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      isExact
+                                          ? 'Pilih tepat $maxKinds macam kue terlebih dahulu.'
+                                          : 'Pilih minimal 1 dan maksimal $maxKinds macam kue.',
+                                    ),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              },
+                        icon: const Icon(Icons.add_shopping_cart,
+                            color: Colors.white, size: 18),
+                        label: const Text(
+                          'Masukkan ke Keranjang',
+                          style: TextStyle(
+                              color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -631,16 +1034,24 @@ class _CustomerHomeState extends State<CustomerHome> {
   // TAB 0: KATALOG KUE CUSTOMER
   // ==========================================================
   Widget _buildCatalogTab() {
+    final q = _searchQuery.toLowerCase();
     final filteredProducts = _store.products.where((p) {
-      final matchesCat =
-          _selectedCategory == 'Semua' || p['category'] == _selectedCategory;
-      final matchesSearch = (p['name'] as String)
-          .toLowerCase()
-          .contains(_searchQuery.toLowerCase());
+      final cat = (p['category'] ?? '').toString().toLowerCase();
+      final matchesCat = _selectedCategory == 'Semua' ||
+          cat == _selectedCategory.toLowerCase();
+      final matchesSearch = q.isEmpty ||
+          (p['name'] as String).toLowerCase().contains(q) ||
+          (p['desc'] as String).toLowerCase().contains(q);
       return matchesCat && matchesSearch;
     }).toList();
 
-    final categories = ['Semua', 'Pastry', 'Kue Tart', 'Roti'];
+    final filteredCakes = DummyDataStore.officialCakeChoices.where((c) {
+      if (q.isEmpty) return true;
+      return c['name']!.toLowerCase().contains(q) ||
+          c['desc']!.toLowerCase().contains(q);
+    }).toList();
+
+    final categories = ['Semua', 'Nampan', 'Cake Tray', 'Snackbox', 'Pudding'];
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
@@ -650,7 +1061,7 @@ class _CustomerHomeState extends State<CustomerHome> {
           TextField(
             onChanged: (val) => setState(() => _searchQuery = val),
             decoration: InputDecoration(
-              hintText: 'Cari croissant, tart buah, brownies...',
+              hintText: 'Cari Nampan, Cake Tray, Snackbox, Eclair, Pie...',
               filled: true,
               fillColor: Colors.white,
               prefixIcon:
@@ -672,10 +1083,11 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
           const SizedBox(height: 18),
           const PastryHeroBanner(
-            eyebrow: 'Promo Spesial • Kode: MANIS15',
-            title: 'Diskon 15% Kue Tart',
-            subtitle: 'Dipanggang segar setiap hari dengan bahan pilihan terbaik.',
-            icon: Icons.cake_outlined,
+            eyebrow: 'Miss Pastry • Rumah Kue',
+            title: 'Nampan, Tray & Snackbox',
+            subtitle:
+                'Pilih hingga 4 macam kue favorit (Nampan Sedang 36 kue, Nampan Besar 56 kue, atau Snackbox 2–4 isi).',
+            icon: Icons.bakery_dining,
           ),
           const SizedBox(height: 18),
           SingleChildScrollView(
@@ -715,8 +1127,8 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
           const SizedBox(height: 20),
           PastrySectionHeader(
-            title: 'Pilihan Terlezat Hari Ini',
-            subtitle: 'Kue & pastry artisanal siap dipesan',
+            title: 'Pilihan Paket & Menu',
+            subtitle: 'Ketuk Nampan / Cake Tray / Snackbox untuk pilih isi kue',
             trailing: TextButton(
               onPressed: () => setState(() {
                 _selectedCategory = 'Semua';
@@ -735,10 +1147,74 @@ class _CustomerHomeState extends State<CustomerHome> {
               crossAxisCount: 2,
               crossAxisSpacing: 14,
               mainAxisSpacing: 14,
-              childAspectRatio: 0.68,
+              childAspectRatio: 0.66,
             ),
             itemBuilder: (context, index) =>
                 _buildProductCard(filteredProducts[index]),
+          ),
+          const SizedBox(height: 24),
+          const PastrySectionHeader(
+            title: 'Daftar 10 Kue Pilihan Miss Pastry',
+            subtitle: 'Tersedia untuk isian Nampan, Cake Tray & Snackbox',
+          ),
+          const SizedBox(height: 10),
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: filteredCakes.length,
+            itemBuilder: (context, index) {
+              final cake = filteredCakes[index];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(10),
+                decoration: AppTheme.warmCardDecoration(radius: 14),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: _buildPastryPhoto(
+                        cake['image']!,
+                        networkUrl:
+                            DummyDataStore.resolveCakeNetworkUrl(cake['image']!),
+                        width: 54,
+                        height: 54,
+                        fallback: Container(
+                          width: 54,
+                          height: 54,
+                          color: AppColors.warmPeach,
+                          child:
+                              const Icon(Icons.cake, color: AppColors.primary),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            cake['name']!,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: AppColors.textDark,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            cake['desc']!,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textBrown,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -746,101 +1222,127 @@ class _CustomerHomeState extends State<CustomerHome> {
   }
 
   Widget _buildProductCard(Map<String, dynamic> product) {
-    return Container(
-      decoration: AppTheme.warmCardDecoration(radius: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 100,
-            decoration: BoxDecoration(
-              color: (product['color'] as Color).withValues(alpha: 0.85),
+    final cfg = DummyDataStore.packageConfigForProduct(product);
+    final isCustom = cfg['isCustomizable'] == true;
+
+    return InkWell(
+      onTap: () => _onProductTap(product),
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        decoration: AppTheme.warmCardDecoration(radius: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(17)),
-            ),
-            child: Stack(
-              children: [
-                const Center(
-                    child: Icon(Icons.cake, size: 46, color: Colors.white)),
-                Positioned(
-                  left: 8,
-                  top: 8,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.88),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      (product['category'] ?? 'Kue').toString(),
-                      style: const TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textBrown,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(10.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    product['name'] as String,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: AppColors.textDark,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    product['desc'] as String,
-                    style: const TextStyle(
-                        fontSize: 10, color: AppColors.textBrown),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const Spacer(),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        _store.formatRupiah(product['price'] as int),
-                        style: const TextStyle(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
+              child: SizedBox(
+                height: 110,
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _buildPastryPhoto(
+                      DummyDataStore.resolveProductAsset(product),
+                      networkUrl:
+                          DummyDataStore.resolveProductNetworkUrl(product),
+                      fallback: Container(
+                        color:
+                            (product['color'] as Color).withValues(alpha: 0.85),
+                        child: const Center(
+                          child: Icon(Icons.cake, size: 44, color: Colors.white),
                         ),
                       ),
-                      InkWell(
-                        onTap: () => _addToCart(product),
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: const BoxDecoration(
-                            color: AppColors.primary,
-                            shape: BoxShape.circle,
+                    ),
+                    Positioned(
+                      left: 8,
+                      top: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          (product['category'] ?? 'Kue').toString(),
+                          style: const TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textBrown,
                           ),
-                          child: const Icon(Icons.add,
-                              color: Colors.white, size: 16),
                         ),
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(10.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product['name'] as String,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: AppColors.textDark,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      product['desc'] as String,
+                      style: const TextStyle(
+                          fontSize: 10, color: AppColors.textBrown),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const Spacer(),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _store.formatRupiah(product['price'] as int),
+                          style: const TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isCustom ? 10 : 7,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: isCustom
+                              ? const Text(
+                                  'Pilih Kue',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                )
+                              : const Icon(Icons.add,
+                                  color: Colors.white, size: 15),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -914,14 +1416,24 @@ class _CustomerHomeState extends State<CustomerHome> {
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: item['color'] as Color,
-                        borderRadius: BorderRadius.circular(12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: _buildPastryPhoto(
+                        DummyDataStore.resolveProductAsset(item),
+                        networkUrl:
+                            DummyDataStore.resolveProductNetworkUrl(item),
+                        width: 52,
+                        height: 52,
+                        fallback: Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: item['color'] as Color,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.cake, color: Colors.white),
+                        ),
                       ),
-                      child: const Icon(Icons.cake, color: Colors.white),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -938,6 +1450,14 @@ class _CustomerHomeState extends State<CustomerHome> {
                             style: const TextStyle(
                                 fontSize: 12, color: AppColors.primary),
                           ),
+                          if ((item['notes'] ?? '').toString().isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              item['notes'].toString(),
+                              style: const TextStyle(
+                                  fontSize: 10, color: AppColors.textBrown),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1416,11 +1936,11 @@ class _CustomerHomeState extends State<CustomerHome> {
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: () async {
+                      final navigator = Navigator.of(context);
                       _store.stopAutoRefresh();
                       await ApiService.logout();
-                      if (!context.mounted) return;
-                      Navigator.pushAndRemoveUntil(
-                        context,
+                      if (!mounted) return;
+                      navigator.pushAndRemoveUntil(
                         MaterialPageRoute(
                             builder: (context) => const LoginScreen()),
                         (route) => false,

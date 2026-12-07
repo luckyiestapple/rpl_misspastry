@@ -1007,6 +1007,16 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           style:
                               const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
+                        if ((order['notes'] ?? '').toString().trim().isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Isi / Catatan: ${order['notes']}',
+                            style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textBrown,
+                                fontWeight: FontWeight.w500),
+                          ),
+                        ],
                         const SizedBox(height: 4),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
