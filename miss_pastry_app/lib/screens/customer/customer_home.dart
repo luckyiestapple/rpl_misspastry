@@ -1,10 +1,17 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../config/app_theme.dart';
 import '../../services/api_service.dart';
 import '../../services/dummy_data_store.dart';
 import '../../widgets/order_tracking_stepper.dart';
 import '../../widgets/pastry_ui.dart';
 import '../auth/login_screen.dart';
+import 'nampan_order_screen.dart';
+import 'semua_kue_screen.dart';
+import 'snack_box_order_screen.dart';
 
 class CustomerHome extends StatefulWidget {
   const CustomerHome({super.key});
@@ -16,8 +23,6 @@ class CustomerHome extends StatefulWidget {
 class _CustomerHomeState extends State<CustomerHome> {
   final DummyDataStore _store = DummyDataStore.instance;
   int _selectedIndex = 0;
-  String _selectedCategory = 'Semua';
-  String _searchQuery = '';
   String _selectedDeliveryMethod = 'Dikirim Kurir';
   DateTime _selectedNeedDate = DateTime.now().add(const Duration(days: 1));
   final TextEditingController _checkoutNotesController = TextEditingController();
@@ -39,64 +44,6 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   void _onStoreChanged() {
     if (mounted) setState(() {});
-  }
-
-  Future<void> _addToCart(
-    Map<String, dynamic> product, {
-    int jumlah = 1,
-    String catatanItem = '',
-  }) async {
-    final res = await _store.addToCart(
-      product,
-      jumlah: jumlah,
-      catatanItem: catatanItem,
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          res['success'] == true
-              ? '${product['name']} ditambahkan ke keranjang'
-              : (res['message'] ?? 'Gagal menambahkan ke keranjang'),
-        ),
-        backgroundColor:
-            res['success'] == true ? AppColors.primary : Colors.red,
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
-
-  void _onProductTap(Map<String, dynamic> product) {
-    final cfg = DummyDataStore.packageConfigForProduct(product);
-    if (cfg['isCustomizable'] == true) {
-      _showPackageCakePickerSheet(product, cfg);
-    } else {
-      _addToCart(product);
-    }
-  }
-
-  String _formatPackageCakeSummary(
-    Map<String, dynamic> cfg,
-    List<String> selectedCakes,
-  ) {
-    if (selectedCakes.isEmpty) return '';
-    final isExact = cfg['isExactKinds'] == true;
-    final totalPieces = cfg['totalPieces'] as int;
-    final packageType = cfg['packageType'] as String;
-
-    if (isExact) {
-      return '$packageType: ${selectedCakes.join(', ')}';
-    }
-
-    final count = selectedCakes.length;
-    final basePerKind = totalPieces ~/ count;
-    final remainder = totalPieces % count;
-    final parts = <String>[];
-    for (int i = 0; i < count; i++) {
-      final pcs = basePerKind + (i < remainder ? 1 : 0);
-      parts.add('${selectedCakes[i]} ($pcs)');
-    }
-    return '$packageType ($totalPieces pcs, $count macam): ${parts.join(', ')}';
   }
 
   Widget _buildPastryPhoto(
@@ -122,74 +69,265 @@ class _CustomerHomeState extends State<CustomerHome> {
     );
   }
 
-  void _showPackageCakePickerSheet(
-    Map<String, dynamic> product,
-    Map<String, dynamic> cfg,
-  ) {
-    final int minKinds = cfg['minKinds'] as int;
-    final int maxKinds = cfg['maxKinds'] as int;
-    final int totalPieces = cfg['totalPieces'] as int;
-    final bool isExact = cfg['isExactKinds'] == true;
-    final List<String> selectedCakes = [];
-    int qty = 1;
+  Future<void> _showQrisPaymentDialog({
+    required String orderId,
+    required int amount,
+  }) async {
+    bool isPaying = false;
+    Uint8List? proofBytes;
+    String proofFileName = '';
+    String proofMime = 'png';
+    final picker = ImagePicker();
 
-    showModalBottomSheet(
+    String buildQrisPayload() {
+      final amtStr = amount.toString();
+      final amtTag = '54${amtStr.length.toString().padLeft(2, '0')}$amtStr';
+      final refTag =
+          '01${orderId.length.toString().padLeft(2, '0')}$orderId';
+      final addTag =
+          '62${refTag.length.toString().padLeft(2, '0')}$refTag';
+      return '00020101021226620014ID.CO.QRIS.WWW01189360091431020030040215ID10200300405060303UME51440014ID.CO.QRIS.WWW0215ID10200300405060303UME520454625303360${amtTag}5802ID5921MISS PASTRY PATISSERIE6005MEDAN${addTag}6304B1A2';
+    }
+
+    Future<void> pickProofImage(
+        BuildContext sheetCtx, StateSetter setSheetState) async {
+      try {
+        final picked = await picker.pickImage(source: ImageSource.gallery);
+        if (picked == null) return;
+        final bytes = await picked.readAsBytes();
+        final lower = picked.name.toLowerCase();
+        final mime = lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+            ? 'jpeg'
+            : lower.endsWith('.webp')
+                ? 'webp'
+                : 'png';
+        setSheetState(() {
+          proofBytes = bytes;
+          proofFileName = picked.name;
+          proofMime = mime;
+        });
+      } catch (e) {
+        if (!sheetCtx.mounted) return;
+        ScaffoldMessenger.of(sheetCtx).showSnackBar(
+          SnackBar(
+            content: Text('Gagal membuka pemilih gambar: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final isValidCount = selectedCakes.length >= minKinds &&
-                selectedCakes.length <= maxKinds;
-            final summary = _formatPackageCakeSummary(cfg, selectedCakes);
-
-            return SizedBox(
-              height: MediaQuery.of(ctx).size.height * 0.86,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.9,
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                20, 12, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: _buildPastryPhoto(
-                            DummyDataStore.resolveProductAsset(product),
-                            networkUrl:
-                                DummyDataStore.resolveProductNetworkUrl(product),
-                            width: 56,
-                            height: 56,
-                            fallback: Container(
-                              width: 56,
-                              height: 56,
-                              color: AppColors.warmPeach,
-                              child: const Icon(Icons.cake,
-                                  color: AppColors.primary),
-                            ),
+                        Text(
+                          'Pembayaran QRIS',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textDark,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
+                        Text(
+                          'Scan lalu unggah screenshot bukti bayar',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textBrown,
+                          ),
+                        ),
+                      ],
+                    ),
+                    IconButton(
+                      onPressed: isPaying ? null : () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close, color: AppColors.textDark),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(color: AppColors.border),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.05),
+                                blurRadius: 14,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                product['name'] as String,
-                                style: const TextStyle(
-                                  fontSize: 16,
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFD32F2F),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: const Text(
+                                          'QRIS',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12,
+                                            letterSpacing: 1,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Text(
+                                        'QR Code Standar Nasional',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textBrown,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const Icon(Icons.verified_user_outlined,
+                                      size: 18, color: AppColors.primary),
+                                ],
+                              ),
+                              const Divider(
+                                  height: 20, color: AppColors.border),
+                              const Text(
+                                'MISS PASTRY PATISSERIE',
+                                style: TextStyle(
+                                  fontSize: 15,
                                   fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.5,
+                                  color: AppColors.textDark,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'NMID: ID1020030040506 • $orderId',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.textBrown,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                      color: AppColors.border, width: 1.5),
+                                ),
+                                child: QrImageView(
+                                  data: buildQrisPayload(),
+                                  version: QrVersions.auto,
+                                  size: 185,
+                                  backgroundColor: Colors.white,
+                                  eyeStyle: const QrEyeStyle(
+                                    eyeShape: QrEyeShape.square,
+                                    color: AppColors.textDark,
+                                  ),
+                                  dataModuleStyle: const QrDataModuleStyle(
+                                    dataModuleShape: QrDataModuleShape.square,
+                                    color: AppColors.textDark,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              const Text(
+                                'SATU QRIS UNTUK SEMUA',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1.2,
+                                  color: AppColors.textBrown,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              const Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  _QrisChannelChip(label: 'GoPay'),
+                                  _QrisChannelChip(label: 'OVO'),
+                                  _QrisChannelChip(label: 'DANA'),
+                                  _QrisChannelChip(label: 'ShopeePay'),
+                                  _QrisChannelChip(label: 'm-Banking'),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Total Pembayaran',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
                                   color: AppColors.textDark,
                                 ),
                               ),
                               Text(
-                                _store.formatRupiah(product['price'] as int),
+                                _store.formatRupiah(amount),
                                 style: const TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 18,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.primary,
                                 ),
@@ -197,267 +335,201 @@ class _CustomerHomeState extends State<CustomerHome> {
                             ],
                           ),
                         ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.logoCream.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color: AppColors.secondary.withValues(alpha: 0.4)),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              isExact
-                                  ? 'Pilih tepat $maxKinds macam kue untuk snackbox ini.'
-                                  : 'Pilih 1–$maxKinds macam kue (total ±$totalPieces kue).',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.logoInk,
-                              ),
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: proofBytes != null
+                                  ? AppColors.primary
+                                  : AppColors.border,
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isValidCount
-                                  ? AppColors.softGreen
-                                  : Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '${selectedCakes.length}/$maxKinds macam',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: isValidCount
-                                    ? Colors.green
-                                    : AppColors.primary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: DummyDataStore.officialCakeChoices.length,
-                        itemBuilder: (context, index) {
-                          final cake =
-                              DummyDataStore.officialCakeChoices[index];
-                          final cakeName = cake['name']!;
-                          final isSelected = selectedCakes.contains(cakeName);
-
-                          return InkWell(
-                            onTap: () {
-                              if (isSelected) {
-                                setSheetState(
-                                    () => selectedCakes.remove(cakeName));
-                              } else {
-                                if (selectedCakes.length >= maxKinds) {
-                                  ScaffoldMessenger.of(ctx).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                          'Maksimal $maxKinds macam kue untuk paket ini.'),
-                                      backgroundColor: Colors.orange,
-                                      duration: const Duration(seconds: 2),
-                                    ),
-                                  );
-                                  return;
-                                }
-                                setSheetState(
-                                    () => selectedCakes.add(cakeName));
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(14),
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? AppColors.creamSurface
-                                    : Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: isSelected
-                                      ? AppColors.primary
-                                      : AppColors.border,
-                                  width: isSelected ? 1.5 : 1,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Bukti Pembayaran (Screenshot)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textDark,
                                 ),
                               ),
-                              child: Row(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: _buildPastryPhoto(
-                                      cake['image']!,
-                                      networkUrl:
-                                          DummyDataStore.resolveCakeNetworkUrl(
-                                              cake['image']!),
-                                      width: 48,
-                                      height: 48,
-                                      fallback: Container(
-                                        width: 48,
-                                        height: 48,
-                                        color: AppColors.warmPeach,
-                                        child: const Icon(Icons.cake,
-                                            color: AppColors.primary),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Jika sudah membayar via QRIS, klik tombol di bawah untuk unggah screenshot bukti transaksi.',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.textBrown,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              if (proofBytes == null)
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      backgroundColor: AppColors.background,
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 16, horizontal: 12),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
+                                    onPressed: isPaying
+                                        ? null
+                                        : () => pickProofImage(ctx, setSheetState),
+                                    icon: const Icon(
+                                        Icons.add_photo_alternate_outlined,
+                                        size: 24,
+                                        color: AppColors.primary),
+                                    label: const Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          cakeName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
+                                          'Pilih Screenshot Bukti Bayar',
+                                          style: TextStyle(
                                             fontSize: 13,
-                                            color: AppColors.textDark,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.primary,
                                           ),
                                         ),
                                         Text(
-                                          cake['desc']!,
-                                          style: const TextStyle(
-                                            fontSize: 11,
+                                          'Format JPG / PNG / WEBP',
+                                          style: TextStyle(
+                                            fontSize: 10,
                                             color: AppColors.textBrown,
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                  Icon(
-                                    isSelected
-                                        ? Icons.check_circle
-                                        : Icons.add_circle_outline,
-                                    color: isSelected
-                                        ? AppColors.primary
-                                        : AppColors.secondary,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    if (summary.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: Text(
-                          summary,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textDark,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        const Text('Jumlah Paket:',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 13)),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          onPressed: qty > 1
-                              ? () => setSheetState(() => qty--)
-                              : null,
-                          icon: const Icon(Icons.remove_circle_outline),
-                        ),
-                        Text('$qty',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 15)),
-                        IconButton(
-                          onPressed: () => setSheetState(() => qty++),
-                          icon: const Icon(Icons.add_circle_outline,
-                              color: AppColors.primary),
-                        ),
-                        const Spacer(),
-                        Text(
-                          _store.formatRupiah((product['price'] as int) * qty),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: AppColors.primary,
+                                )
+                              else
+                                Column(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Image.memory(
+                                        proofBytes!,
+                                        width: double.infinity,
+                                        height: 160,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.check_circle,
+                                            size: 16, color: Colors.green),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            proofFileName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.textDark,
+                                            ),
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: isPaying
+                                              ? null
+                                              : () => pickProofImage(
+                                                  ctx, setSheetState),
+                                          child: const Text('Ganti'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isValidCount
-                              ? AppColors.primary
-                              : Colors.grey.shade400,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(24)),
-                        ),
-                        onPressed: isValidCount
-                            ? () async {
-                                Navigator.pop(ctx);
-                                await _addToCart(
-                                  product,
-                                  jumlah: qty,
-                                  catatanItem: summary,
-                                );
-                              }
-                            : () {
-                                ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      isExact
-                                          ? 'Pilih tepat $maxKinds macam kue terlebih dahulu.'
-                                          : 'Pilih minimal 1 dan maksimal $maxKinds macam kue.',
-                                    ),
-                                    backgroundColor: Colors.red,
-                                  ),
-                                );
-                              },
-                        icon: const Icon(Icons.add_shopping_cart,
-                            color: Colors.white, size: 18),
-                        label: const Text(
-                          'Masukkan ke Keranjang',
-                          style: TextStyle(
-                              color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            );
-          },
-        );
-      },
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    onPressed: isPaying
+                        ? null
+                        : () async {
+                            if (proofBytes == null) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                      'Mohon unggah screenshot bukti pembayaran terlebih dahulu.'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                              return;
+                            }
+                            setSheetState(() => isPaying = true);
+                            final dataUri =
+                                'data:image/$proofMime;base64,${base64Encode(proofBytes!)}';
+                            final res = await _store.payOrder(
+                              orderId,
+                              metodePembayaran: 'QRIS',
+                              nominal: amount,
+                              buktiPembayaran: dataUri,
+                            );
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  res['message'] ??
+                                      'Bukti pembayaran QRIS terkirim',
+                                ),
+                                backgroundColor: res['success'] == true
+                                    ? Colors.green
+                                    : Colors.red,
+                              ),
+                            );
+                          },
+                    icon: isPaying
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                color: Colors.white, strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check_circle_outline,
+                            color: Colors.white),
+                    label: Text(
+                      isPaying
+                          ? 'Mengirim Bukti...'
+                          : 'Kirim Bukti Pembayaran',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  height: 40,
+                  child: TextButton(
+                    onPressed: isPaying ? null : () => Navigator.pop(ctx),
+                    child: const Text('Bayar Nanti'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -472,22 +544,34 @@ class _CustomerHomeState extends State<CustomerHome> {
       catatanPesanan: _checkoutNotesController.text.trim().isEmpty
           ? _selectedDeliveryMethod
           : '$_selectedDeliveryMethod - ${_checkoutNotesController.text.trim()}',
-      metodePembayaran: 'TRANSFER',
+      metodePembayaran: 'QRIS',
     );
 
     if (!mounted) return;
     if (res['success'] == true) {
+      final data = res['data'] is Map ? res['data'] as Map : null;
+      final idPesanan = data?['id_pesanan'];
+      final totalTransaksi =
+          double.tryParse((data?['total_transaksi'] ?? 0).toString())?.toInt() ??
+              0;
       setState(() {
         _checkoutNotesController.clear();
         _selectedIndex = 2;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Pesanan berhasil dibuat! Pantau statusnya di halaman Pelacakan.'),
-          backgroundColor: Colors.green,
-        ),
-      );
+      if (idPesanan != null) {
+        await _showQrisPaymentDialog(
+          orderId: 'ORD-$idPesanan',
+          amount: totalTransaksi,
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Pesanan berhasil dibuat! Silakan selesaikan pembayaran QRIS.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -692,8 +776,24 @@ class _CustomerHomeState extends State<CustomerHome> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Text(
-                          'Status Pembayaran: Belum Lunas (Menunggu konfirmasi manual oleh Owner/Kasir).',
+                          'Status Pembayaran: Belum Lunas (QRIS). Scan QRIS Miss Pastry atau tunggu konfirmasi kasir.',
                           style: TextStyle(fontSize: 12, color: Colors.orange),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _showQrisPaymentDialog(
+                              orderId: order['id'] as String,
+                              amount: order['totalPrice'] as int,
+                            );
+                          },
+                          icon: const Icon(Icons.qr_code_2, color: Colors.white),
+                          label: const Text('Bayar via QRIS'),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -1034,311 +1134,184 @@ class _CustomerHomeState extends State<CustomerHome> {
   // TAB 0: KATALOG KUE CUSTOMER
   // ==========================================================
   Widget _buildCatalogTab() {
-    final q = _searchQuery.toLowerCase();
-    final filteredProducts = _store.products.where((p) {
-      final cat = (p['category'] ?? '').toString().toLowerCase();
-      final matchesCat = _selectedCategory == 'Semua' ||
-          cat == _selectedCategory.toLowerCase();
-      final matchesSearch = q.isEmpty ||
-          (p['name'] as String).toLowerCase().contains(q) ||
-          (p['desc'] as String).toLowerCase().contains(q);
-      return matchesCat && matchesSearch;
-    }).toList();
-
-    final filteredCakes = DummyDataStore.officialCakeChoices.where((c) {
-      if (q.isEmpty) return true;
-      return c['name']!.toLowerCase().contains(q) ||
-          c['desc']!.toLowerCase().contains(q);
-    }).toList();
-
-    final categories = ['Semua', 'Nampan', 'Cake Tray', 'Snackbox', 'Pudding'];
-
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16.0),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            onChanged: (val) => setState(() => _searchQuery = val),
-            decoration: InputDecoration(
-              hintText: 'Cari Nampan, Cake Tray, Snackbox, Eclair, Pie...',
-              filled: true,
-              fillColor: Colors.white,
-              prefixIcon:
-                  const Icon(Icons.search, color: AppColors.textBrown),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(30),
-                borderSide: const BorderSide(color: AppColors.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(30),
-                borderSide:
-                    const BorderSide(color: AppColors.primary, width: 1.5),
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(30),
-                borderSide: const BorderSide(color: AppColors.border),
-              ),
+          const Text(
+            'Halo, selamat datang',
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.textBrown,
             ),
           ),
-          const SizedBox(height: 18),
-          const PastryHeroBanner(
-            eyebrow: 'Miss Pastry • Rumah Kue',
-            title: 'Nampan, Tray & Snackbox',
-            subtitle:
-                'Pilih hingga 4 macam kue favorit (Nampan Sedang 36 kue, Nampan Besar 56 kue, atau Snackbox 2–4 isi).',
-            icon: Icons.bakery_dining,
-          ),
-          const SizedBox(height: 18),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: categories.map((cat) {
-                final isSelected = _selectedCategory == cat;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedCategory = cat),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isSelected ? AppColors.primary : Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: isSelected
-                              ? AppColors.primary
-                              : AppColors.border,
-                        ),
-                      ),
-                      child: Text(
-                        cat,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isSelected ? Colors.white : AppColors.textBrown,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
+          const SizedBox(height: 2),
+          const Text(
+            'Mau pesan apa hari ini?',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textDark,
             ),
           ),
           const SizedBox(height: 20),
-          PastrySectionHeader(
-            title: 'Pilihan Paket & Menu',
-            subtitle: 'Ketuk Nampan / Cake Tray / Snackbox untuk pilih isi kue',
-            trailing: TextButton(
-              onPressed: () => setState(() {
-                _selectedCategory = 'Semua';
-                _searchQuery = '';
-              }),
-              child: const Text('Lihat Semua',
-                  style: TextStyle(fontSize: 12, color: AppColors.primary)),
+          const Text(
+            'Pilih jenis pesanan',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textDark,
             ),
           ),
-          const SizedBox(height: 10),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filteredProducts.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 14,
-              mainAxisSpacing: 14,
-              childAspectRatio: 0.66,
+          const SizedBox(height: 12),
+          _buildOrderTypeCard(
+            title: 'Nampan',
+            subtitle: 'Sedang ±36 pcs\nBesar ±56 pcs',
+            badgeText: 'Pilih hingga 4 macam',
+            imagePath: 'assets/images/nampan_besar.jpg',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const NampanOrderScreen()),
             ),
-            itemBuilder: (context, index) =>
-                _buildProductCard(filteredProducts[index]),
           ),
-          const SizedBox(height: 24),
-          const PastrySectionHeader(
-            title: 'Daftar 10 Kue Pilihan Miss Pastry',
-            subtitle: 'Tersedia untuk isian Nampan, Cake Tray & Snackbox',
+          const SizedBox(height: 12),
+          _buildOrderTypeCard(
+            title: 'Cake Tray',
+            subtitle: 'Aneka kue dalam tray',
+            badgeText: 'Lihat pilihan',
+            imagePath: 'assets/images/cake_tray_1.jpg',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const SemuaKueScreen(initialCategory: 'Semua'),
+              ),
+            ),
           ),
-          const SizedBox(height: 10),
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filteredCakes.length,
-            itemBuilder: (context, index) {
-              final cake = filteredCakes[index];
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(10),
-                decoration: AppTheme.warmCardDecoration(radius: 14),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: _buildPastryPhoto(
-                        cake['image']!,
-                        networkUrl:
-                            DummyDataStore.resolveCakeNetworkUrl(cake['image']!),
-                        width: 54,
-                        height: 54,
-                        fallback: Container(
-                          width: 54,
-                          height: 54,
-                          color: AppColors.warmPeach,
-                          child:
-                              const Icon(Icons.cake, color: AppColors.primary),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            cake['name']!,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            cake['desc']!,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textBrown,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
+          const SizedBox(height: 12),
+          _buildOrderTypeCard(
+            title: 'Snack Box',
+            subtitle: 'Isi 2, 3, atau 4 macam',
+            badgeText: 'Pilih isi sendiri',
+            imagePath: 'assets/images/snackbox_2_3.jpg',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SnackBoxOrderScreen()),
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SemuaKueScreen()),
+              ),
+              icon: const Icon(Icons.grid_view_rounded, size: 18),
+              label: const Text('Lihat Semua Kue & Satuan'),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildProductCard(Map<String, dynamic> product) {
-    final cfg = DummyDataStore.packageConfigForProduct(product);
-    final isCustom = cfg['isCustomizable'] == true;
-
-    return InkWell(
-      onTap: () => _onProductTap(product),
-      borderRadius: BorderRadius.circular(18),
+  Widget _buildOrderTypeCard({
+    required String title,
+    required String subtitle,
+    required String badgeText,
+    required String imagePath,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
       child: Container(
-        decoration: AppTheme.warmCardDecoration(radius: 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
           children: [
             ClipRRect(
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(17)),
-              child: SizedBox(
-                height: 110,
-                width: double.infinity,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _buildPastryPhoto(
-                      DummyDataStore.resolveProductAsset(product),
-                      networkUrl:
-                          DummyDataStore.resolveProductNetworkUrl(product),
-                      fallback: Container(
-                        color:
-                            (product['color'] as Color).withValues(alpha: 0.85),
-                        child: const Center(
-                          child: Icon(Icons.cake, size: 44, color: Colors.white),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 8,
-                      top: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.92),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          (product['category'] ?? 'Kue').toString(),
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textBrown,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+              borderRadius: BorderRadius.circular(14),
+              child: _buildPastryPhoto(
+                imagePath,
+                networkUrl: DummyDataStore.resolveCakeNetworkUrl(imagePath),
+                width: 92,
+                height: 92,
+                fallback: Container(
+                  width: 92,
+                  height: 92,
+                  color: AppColors.warmPeach,
+                  child: const Icon(Icons.cake,
+                      size: 36, color: AppColors.primary),
                 ),
               ),
             ),
+            const SizedBox(width: 14),
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(10.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product['name'] as String,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: AppColors.textBrown,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.accent.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      badgeText,
                       style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                        color: AppColors.textDark,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      product['desc'] as String,
-                      style: const TextStyle(
-                          fontSize: 10, color: AppColors.textBrown),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const Spacer(),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          _store.formatRupiah(product['price'] as int),
-                          style: const TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isCustom ? 10 : 7,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: isCustom
-                              ? const Text(
-                                  'Pilih Kue',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                )
-                              : const Icon(Icons.add,
-                                  color: Colors.white, size: 15),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: const BoxDecoration(
+                color: AppColors.primary,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.chevron_right,
+                color: Colors.white,
+                size: 22,
               ),
             ),
           ],
@@ -1562,7 +1535,51 @@ class _CustomerHomeState extends State<CustomerHome> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: AppColors.accent.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.qr_code_2,
+                      color: AppColors.primary, size: 26),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Metode Pembayaran: QRIS',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppColors.textDark,
+                        ),
+                      ),
+                      Text(
+                        'Scan kode QRIS Miss Pastry setelah membuat pesanan',
+                        style:
+                            TextStyle(fontSize: 11, color: AppColors.textBrown),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -1955,6 +1972,32 @@ class _CustomerHomeState extends State<CustomerHome> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _QrisChannelChip extends StatelessWidget {
+  final String label;
+
+  const _QrisChannelChip({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textDark,
+        ),
       ),
     );
   }

@@ -208,6 +208,18 @@ class DummyDataStore extends ChangeNotifier {
   }
 
   final List<Map<String, dynamic>> cart = [];
+  final Set<String> favoriteProductIds = {};
+
+  bool isFavorite(String productId) => favoriteProductIds.contains(productId);
+
+  void toggleFavorite(String productId) {
+    if (favoriteProductIds.contains(productId)) {
+      favoriteProductIds.remove(productId);
+    } else {
+      favoriteProductIds.add(productId);
+    }
+    notifyListeners();
+  }
   final List<Map<String, dynamic>> products = [];
   final List<Map<String, dynamic>> ingredients = [];
   final List<Map<String, dynamic>> recipes = [];
@@ -458,7 +470,8 @@ class DummyDataStore extends ChangeNotifier {
             'status': mapBackendStatusToUi(backendStatus),
             'backendStatus': backendStatus ?? 'PESANAN_DITERIMA',
             'paymentStatus': m['status_pembayaran'] ?? 'BELUM_LUNAS',
-            'paymentMethod': m['metode_pembayaran'] ?? 'TRANSFER',
+            'paymentMethod': m['metode_pembayaran'] ?? 'QRIS',
+            'paymentProof': m['bukti_pembayaran'] ?? '',
             'deliveryMethod': m['nama_kurir'] != null ? 'Kurir' : 'Ambil / Kurir',
             'namaKurir': m['nama_kurir'],
             'tanggalDiterima': m['tanggal_diterima'],
@@ -656,7 +669,7 @@ class DummyDataStore extends ChangeNotifier {
   Future<Map<String, dynamic>> checkoutCart({
     required String tanggalKebutuhan,
     String catatanPesanan = '',
-    String metodePembayaran = 'TRANSFER',
+    String metodePembayaran = 'QRIS',
   }) async {
     try {
       final res = await ApiService.post('/pesanan/checkout', {
@@ -735,6 +748,37 @@ class DummyDataStore extends ChangeNotifier {
     return {
       'success': false,
       'message': (res is Map ? res['message'] : null) ?? 'Gagal konfirmasi lunas'
+    };
+  }
+
+  Future<Map<String, dynamic>> payOrder(
+    String orderId, {
+    String metodePembayaran = 'QRIS',
+    num? nominal,
+    String? buktiPembayaran,
+  }) async {
+    final rawId = _resolveRawOrderId(orderId);
+    if (rawId == null) {
+      return {'success': false, 'message': 'ID pesanan tidak valid'};
+    }
+    final payload = <String, dynamic>{
+      'metode_pembayaran': metodePembayaran,
+      'nominal': ?nominal,
+      'bukti_pembayaran': ?buktiPembayaran,
+    };
+    final res = await ApiService.post('/pesanan/$rawId/bayar', payload);
+    if (res is Map && res['status'] == true) {
+      await fetchOrders();
+      if (canViewFinance) await fetchFinanceReport();
+      notifyListeners();
+      return {
+        'success': true,
+        'message': res['message'] ?? 'Pembayaran QRIS berhasil dicatat'
+      };
+    }
+    return {
+      'success': false,
+      'message': (res is Map ? res['message'] : null) ?? 'Pembayaran gagal'
     };
   }
 

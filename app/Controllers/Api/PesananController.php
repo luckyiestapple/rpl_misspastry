@@ -53,6 +53,13 @@ class PesananController extends BaseApiController
         }
     }
 
+    private function ensureBuktiPembayaranColumn($db): void
+    {
+        if (! $db->fieldExists('bukti_pembayaran', 'pembayaran')) {
+            $db->query('ALTER TABLE `pembayaran` ADD COLUMN `bukti_pembayaran` VARCHAR(255) NULL AFTER `metode_pembayaran`');
+        }
+    }
+
     /**
      * GET /api/pesanan
      * Customer melihat pesanannya sendiri; Owner & Anak Owner melihat semua pesanan (termasuk pesanan manual).
@@ -62,9 +69,10 @@ class PesananController extends BaseApiController
         $user = $this->pengguna();
         $db   = db_connect();
         ProduksiService::ensureKodeAntrianColumn($db);
+        $this->ensureBuktiPembayaranColumn($db);
 
         $builder = $db->table('pesanan p')
-            ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak, pb.status_pembayaran, pb.metode_pembayaran")
+            ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak, pb.status_pembayaran, pb.metode_pembayaran, pb.bukti_pembayaran")
             ->join('customer c', 'c.id_customer = p.id_customer', 'left')
             ->join('pengguna u', 'u.id_pengguna = c.id_pengguna', 'left')
             ->join('pembayaran pb', 'pb.id_pesanan = p.id_pesanan', 'left')
@@ -259,7 +267,7 @@ class PesananController extends BaseApiController
             'id_pesanan'         => $idPesanan,
             'tanggal_pembayaran' => null,
             'nominal'            => $totalTransaksi,
-            'metode_pembayaran'  => $data['metode_pembayaran'] ?? 'TRANSFER',
+            'metode_pembayaran'  => $data['metode_pembayaran'] ?? 'QRIS',
             'status_pembayaran'  => 'BELUM_LUNAS',
         ]);
 
@@ -647,7 +655,7 @@ class PesananController extends BaseApiController
 
         $data     = $this->input();
         $sekarang = date('Y-m-d H:i:s');
-        $metode   = $data['metode_pembayaran'] ?? 'TRANSFER';
+        $metode   = $data['metode_pembayaran'] ?? 'QRIS';
 
         $db->transStart();
         $pembayaran = $db->table('pembayaran')->where('id_pesanan', $id)->get()->getRowArray();
@@ -701,7 +709,8 @@ class PesananController extends BaseApiController
             return $this->gagal('Metode pembayaran wajib diisi.', 422, $this->validator->getErrors());
         }
 
-        $db      = db_connect();
+        $db = db_connect();
+        $this->ensureBuktiPembayaranColumn($db);
         $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
         if (! $pesanan) {
             return $this->gagal('Pesanan tidak ditemukan.', 404);
@@ -712,11 +721,35 @@ class PesananController extends BaseApiController
             return $this->gagal('Anda tidak memiliki akses ke pesanan ini.', 403);
         }
 
-        $db->table('pembayaran')->where('id_pesanan', $id)->update([
+        $updateData = [
             'metode_pembayaran' => $data['metode_pembayaran'],
-        ]);
+        ];
 
-        return $this->ok(null, 'Metode pembayaran dicatat. Menunggu konfirmasi lunas oleh toko.');
+        if (! empty($data['bukti_pembayaran']) && is_string($data['bukti_pembayaran'])) {
+            $rawProof = trim($data['bukti_pembayaran']);
+            if (preg_match('/^data:image\/(png|jpe?g|webp);base64,(.+)$/is', $rawProof, $m)) {
+                $ext = strtolower($m[1]) === 'jpeg' ? 'jpg' : strtolower($m[1]);
+                $decoded = base64_decode($m[2], true);
+                if ($decoded !== false) {
+                    $dir = FCPATH . 'uploads/bukti_pembayaran';
+                    if (! is_dir($dir)) {
+                        mkdir($dir, 0755, true);
+                    }
+                    $filename = 'bukti_' . $id . '_' . time() . '.' . $ext;
+                    file_put_contents($dir . DIRECTORY_SEPARATOR . $filename, $decoded);
+                    $updateData['bukti_pembayaran'] = '/uploads/bukti_pembayaran/' . $filename;
+                }
+            } else {
+                $updateData['bukti_pembayaran'] = substr($rawProof, 0, 255);
+            }
+        }
+
+        $db->table('pembayaran')->where('id_pesanan', $id)->update($updateData);
+
+        return $this->ok([
+            'metode_pembayaran' => $data['metode_pembayaran'],
+            'bukti_pembayaran'  => $updateData['bukti_pembayaran'] ?? null,
+        ], 'Pembayaran & bukti transfer dicatat. Menunggu konfirmasi lunas oleh toko.');
     }
 
     /**
