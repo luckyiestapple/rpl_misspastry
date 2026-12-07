@@ -19,6 +19,74 @@ class OwnerDashboard extends StatefulWidget {
 class _OwnerDashboardState extends State<OwnerDashboard> {
   final DummyDataStore _store = DummyDataStore.instance;
   int _selectedIndex = 0;
+  final List<int> _tabHistory = [0];
+
+  void _selectTab(int idx) {
+    if (idx == _selectedIndex) return;
+    setState(() {
+      _selectedIndex = idx;
+      if (_tabHistory.isEmpty || _tabHistory.last != idx) {
+        _tabHistory.add(idx);
+      }
+    });
+  }
+
+  Future<void> _handleBackNavigation() async {
+    if (_selectedIndex != 0) {
+      setState(() {
+        if (_tabHistory.length > 1) {
+          _tabHistory.removeLast();
+          _selectedIndex = _tabHistory.last;
+        } else {
+          _tabHistory
+            ..clear()
+            ..add(0);
+          _selectedIndex = 0;
+        }
+      });
+      return;
+    }
+
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+      return;
+    }
+
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kembali ke Halaman Login?',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: const Text(
+          'Anda sedang berada di Dashboard Owner. Keluar dan kembali ke halaman login?',
+          style: TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Kembali',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldLogout == true) {
+      _store.stopAutoRefresh();
+      await ApiService.logout();
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginScreen()),
+        (route) => false,
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -384,67 +452,86 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       _buildStockAndRecipeTab(),
       _buildReportTab(),
     ];
+    final subtitles = [
+      'Dashboard & Ringkasan Owner',
+      'Pesanan & Komplain Pelanggan',
+      'Stok Bahan Baku & Resep',
+      'Laporan Keuangan & Operasional',
+    ];
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: PastryAppBar(
-        title: 'Miss Pastry',
-        subtitle: 'Dashboard & Ringkasan Owner',
-        showBrandIcon: true,
-        actions: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.notifications_none,
-                    color: AppColors.textDark),
-                onPressed: () => setState(() => _selectedIndex = 1),
-              ),
-              if (_store.openComplaintsCount > 0)
-                Positioned(
-                  right: 10,
-                  top: 10,
-                  child: Container(
-                    width: 9,
-                    height: 9,
-                    decoration: const BoxDecoration(
-                      color: Colors.red,
-                      shape: BoxShape.circle,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleBackNavigation();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: PastryAppBar(
+          title: 'Miss Pastry',
+          subtitle: subtitles[_selectedIndex],
+          showBrandIcon: true,
+          leading: IconButton(
+            tooltip: _selectedIndex == 0 ? 'Kembali' : 'Kembali ke sebelumnya',
+            icon: const Icon(Icons.arrow_back, color: AppColors.textDark),
+            onPressed: _handleBackNavigation,
+          ),
+          actions: [
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.notifications_none,
+                      color: AppColors.textDark),
+                  onPressed: () => _selectTab(1),
+                ),
+                if (_store.openComplaintsCount > 0)
+                  Positioned(
+                    right: 10,
+                    top: 10,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: const BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout, color: AppColors.textBrown),
-            onPressed: () async {
-              _store.stopAutoRefresh();
-              await ApiService.logout();
-              if (!context.mounted) return;
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (context) => const LoginScreen()),
-                (route) => false,
-              );
-            },
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: pages[_selectedIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        onTap: (idx) => setState(() => _selectedIndex = idx),
-        items: const [
-          BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard), label: 'Dashboard'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.receipt_long), label: 'Pesanan'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.kitchen), label: 'Stok & Resep'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.bar_chart), label: 'Laporan'),
-        ],
+              ],
+            ),
+            IconButton(
+              icon: const Icon(Icons.logout, color: AppColors.textBrown),
+              onPressed: () async {
+                _store.stopAutoRefresh();
+                await ApiService.logout();
+                if (!context.mounted) return;
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (context) => const LoginScreen()),
+                  (route) => false,
+                );
+              },
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+        body: pages[_selectedIndex],
+        bottomNavigationBar: BottomNavigationBar(
+          currentIndex: _selectedIndex,
+          onTap: _selectTab,
+          items: const [
+            BottomNavigationBarItem(
+                icon: Icon(Icons.dashboard), label: 'Dashboard'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.receipt_long), label: 'Pesanan'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.kitchen), label: 'Stok & Resep'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.bar_chart), label: 'Laporan'),
+          ],
+        ),
       ),
     );
   }
@@ -468,45 +555,56 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           // Kartu Profil Owner
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-            ),
+            decoration: AppTheme.warmCardDecoration(),
             child: Row(
               children: [
-                const CircleAvatar(
-                  radius: 24,
-                  backgroundColor: AppColors.accent,
-                  child: Text('IM',
-                      style: TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold)),
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: AppColors.creamSurface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.accent),
+                  ),
+                  child: const Center(
+                    child: Text('IM',
+                        style: TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.bold)),
+                  ),
                 ),
                 const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Text('Ibu Melati',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16)),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.softAmber,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text('Owner',
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Text('Ibu Melati',
                               style: TextStyle(
-                                  fontSize: 10, color: Colors.orange)),
-                        ),
-                      ],
-                    ),
-                    const Text('Halo Owner! Akses penuh aktif.',
-                        style: TextStyle(fontSize: 12, color: Colors.grey)),
-                  ],
+                                  fontWeight: FontWeight.bold, fontSize: 16)),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppColors.warmPeach,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Text('Owner',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primary)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      const Text('Halo Owner! Akses penuh aktif.',
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.textBrown)),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -567,7 +665,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           // Banner Komplain Pelanggan Baru (Revisi Poin 3)
           if (_store.openComplaintsCount > 0) ...[
             InkWell(
-              onTap: () => setState(() => _selectedIndex = 1),
+              onTap: () => _selectTab(1),
               child: Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -658,7 +756,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 Icons.receipt_long_outlined,
                 'Pengelolaan\nPesanan',
                 '${_store.orders.length} Total Order',
-                onTap: () => setState(() => _selectedIndex = 1),
+                onTap: () => _selectTab(1),
               ),
             ],
           ),
@@ -694,9 +792,20 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppColors.accent.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(16),
+              gradient: const LinearGradient(
+                colors: [AppColors.creamSurface, AppColors.warmPeach],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(color: AppColors.accent),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Column(
               children: [
@@ -786,7 +895,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 ),
               ),
               TextButton(
-                onPressed: () => setState(() => _selectedIndex = 1),
+                onPressed: () => _selectTab(1),
                 child: const Text('Kelola Semua',
                     style: TextStyle(fontSize: 12, color: AppColors.primary)),
               ),
@@ -1697,24 +1806,21 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         child: Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.grey.withValues(alpha: 0.05),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
+          decoration: AppTheme.warmCardDecoration(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: AppColors.primary, size: 28),
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: const BoxDecoration(
+                  color: AppColors.creamSurface,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: AppColors.primary, size: 22),
+              ),
               const SizedBox(height: 12),
               Text(
                 title,
@@ -1726,7 +1832,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               ),
               const SizedBox(height: 4),
               Text(subtitle,
-                  style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                  style: const TextStyle(
+                      fontSize: 10, color: AppColors.textBrown)),
             ],
           ),
         ),
@@ -1739,7 +1846,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     final kodeAntrian = (order['kodeAntrian'] ?? '').toString().trim();
     final isDone = status == 'Selesai' || status == 'Pesanan Siap';
     return InkWell(
-      onTap: () => setState(() => _selectedIndex = 1),
+      onTap: () => _selectTab(1),
       borderRadius: BorderRadius.circular(16),
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),

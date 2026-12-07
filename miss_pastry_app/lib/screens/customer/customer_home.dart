@@ -650,54 +650,34 @@ class _CustomerHomeState extends State<CustomerHome> {
           TextField(
             onChanged: (val) => setState(() => _searchQuery = val),
             decoration: InputDecoration(
-              hintText: 'Cari croissant, tart buah...',
+              hintText: 'Cari croissant, tart buah, brownies...',
               filled: true,
               fillColor: Colors.white,
-              prefixIcon: const Icon(Icons.search, color: Colors.grey),
+              prefixIcon:
+                  const Icon(Icons.search, color: AppColors.textBrown),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide:
+                    const BorderSide(color: AppColors.primary, width: 1.5),
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(30),
-                borderSide: BorderSide.none,
+                borderSide: const BorderSide(color: AppColors.border),
               ),
             ),
           ),
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.accent,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('PROMO SPESIAL',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold)),
-                    Text('Diskon 15%',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold)),
-                    Text('Kue Tart Spesial',
-                        style: TextStyle(color: Colors.white, fontSize: 12)),
-                    SizedBox(height: 8),
-                    Text('Kode: MANIS15',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            backgroundColor: Colors.white24)),
-                  ],
-                ),
-                Icon(Icons.cake, size: 60, color: Colors.white),
-              ],
-            ),
+          const SizedBox(height: 18),
+          const PastryHeroBanner(
+            eyebrow: 'Promo Spesial • Kode: MANIS15',
+            title: 'Diskon 15% Kue Tart',
+            subtitle: 'Dipanggang segar setiap hari dengan bahan pilihan terbaik.',
+            icon: Icons.cake_outlined,
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -715,15 +695,15 @@ class _CustomerHomeState extends State<CustomerHome> {
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                           color: isSelected
-                              ? Colors.transparent
-                              : Colors.grey.shade300,
+                              ? AppColors.primary
+                              : AppColors.border,
                         ),
                       ),
                       child: Text(
                         cat,
                         style: TextStyle(
                           fontSize: 12,
-                          color: isSelected ? Colors.white : Colors.grey,
+                          color: isSelected ? Colors.white : AppColors.textBrown,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -734,28 +714,19 @@ class _CustomerHomeState extends State<CustomerHome> {
             ),
           ),
           const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Pilihan Terlezat Hari Ini',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textDark,
-                ),
-              ),
-              TextButton(
-                onPressed: () => setState(() {
-                  _selectedCategory = 'Semua';
-                  _searchQuery = '';
-                }),
-                child: const Text('Lihat Semua',
-                    style: TextStyle(fontSize: 12, color: AppColors.primary)),
-              ),
-            ],
+          PastrySectionHeader(
+            title: 'Pilihan Terlezat Hari Ini',
+            subtitle: 'Kue & pastry artisanal siap dipesan',
+            trailing: TextButton(
+              onPressed: () => setState(() {
+                _selectedCategory = 'Semua';
+                _searchQuery = '';
+              }),
+              child: const Text('Lihat Semua',
+                  style: TextStyle(fontSize: 12, color: AppColors.primary)),
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -776,29 +747,43 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   Widget _buildProductCard(Map<String, dynamic> product) {
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+      decoration: AppTheme.warmCardDecoration(radius: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            height: 98,
+            height: 100,
             decoration: BoxDecoration(
-              color: product['color'] as Color,
+              color: (product['color'] as Color).withValues(alpha: 0.85),
               borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(16)),
+                  const BorderRadius.vertical(top: Radius.circular(17)),
             ),
-            child: const Center(
-                child: Icon(Icons.cake, size: 46, color: Colors.white)),
+            child: Stack(
+              children: [
+                const Center(
+                    child: Icon(Icons.cake, size: 46, color: Colors.white)),
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.88),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      (product['category'] ?? 'Kue').toString(),
+                      style: const TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textBrown,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           Expanded(
             child: Padding(
@@ -819,7 +804,8 @@ class _CustomerHomeState extends State<CustomerHome> {
                   const SizedBox(height: 2),
                   Text(
                     product['desc'] as String,
-                    style: const TextStyle(fontSize: 10, color: Colors.grey),
+                    style: const TextStyle(
+                        fontSize: 10, color: AppColors.textBrown),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -832,20 +818,20 @@ class _CustomerHomeState extends State<CustomerHome> {
                         style: const TextStyle(
                           color: AppColors.primary,
                           fontWeight: FontWeight.bold,
-                          fontSize: 11,
+                          fontSize: 12,
                         ),
                       ),
                       InkWell(
                         onTap: () => _addToCart(product),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(20),
                         child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
+                          padding: const EdgeInsets.all(7),
+                          decoration: const BoxDecoration(
                             color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(10),
+                            shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.add_shopping_cart,
-                              color: Colors.white, size: 14),
+                          child: const Icon(Icons.add,
+                              color: Colors.white, size: 16),
                         ),
                       ),
                     ],

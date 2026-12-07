@@ -15,8 +15,76 @@ class AnakOwnerDashboard extends StatefulWidget {
 class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
   final DummyDataStore _store = DummyDataStore.instance;
   int _selectedIndex = 0;
+  final List<int> _tabHistory = [0];
   final TextEditingController _queueCodeController = TextEditingController();
   final TextEditingController _driverNameController = TextEditingController();
+
+  void _selectTab(int idx) {
+    if (idx == _selectedIndex) return;
+    setState(() {
+      _selectedIndex = idx;
+      if (_tabHistory.isEmpty || _tabHistory.last != idx) {
+        _tabHistory.add(idx);
+      }
+    });
+  }
+
+  Future<void> _handleBackNavigation() async {
+    if (_selectedIndex != 0) {
+      setState(() {
+        if (_tabHistory.length > 1) {
+          _tabHistory.removeLast();
+          _selectedIndex = _tabHistory.last;
+        } else {
+          _tabHistory
+            ..clear()
+            ..add(0);
+          _selectedIndex = 0;
+        }
+      });
+      return;
+    }
+
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+      return;
+    }
+
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kembali ke Halaman Login?',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: const Text(
+          'Anda sedang berada di Beranda Anak Owner. Keluar dan kembali ke halaman login?',
+          style: TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Kembali',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldLogout == true) {
+      _store.stopAutoRefresh();
+      await ApiService.logout();
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginScreen()),
+        (route) => false,
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -631,52 +699,62 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
       _buildProductionTab(),
       _buildStockTab(),
     ];
+    final subtitles = [
+      'Beranda Anak Owner',
+      'Pesanan & Kode Antrian Driver',
+      'Dapur & Produksi H-1',
+      'Stok Bahan Baku',
+    ];
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: PastryAppBar(
-        title: 'Miss Pastry',
-        subtitle: 'Dapur & Produksi H-1',
-        showBrandIcon: true,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout, color: AppColors.textBrown),
-            onPressed: () async {
-              _store.stopAutoRefresh();
-              await ApiService.logout();
-              if (!context.mounted) return;
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (context) => const LoginScreen()),
-                (route) => false,
-              );
-            },
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleBackNavigation();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: PastryAppBar(
+          title: 'Miss Pastry',
+          subtitle: subtitles[_selectedIndex],
+          showBrandIcon: true,
+          leading: IconButton(
+            tooltip: _selectedIndex == 0 ? 'Kembali' : 'Kembali ke sebelumnya',
+            icon: const Icon(Icons.arrow_back, color: AppColors.textDark),
+            onPressed: _handleBackNavigation,
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primary,
-        onPressed: _showManualOrderModal,
-        icon: const Icon(Icons.add_circle_outline, color: Colors.white),
-        label: const Text(
-          'Input Pesanan',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.logout, color: AppColors.textBrown),
+              onPressed: () async {
+                _store.stopAutoRefresh();
+                await ApiService.logout();
+                if (!context.mounted) return;
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (context) => const LoginScreen()),
+                  (route) => false,
+                );
+              },
+            ),
+            const SizedBox(width: 8),
+          ],
         ),
-      ),
-      body: pages[_selectedIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        onTap: (idx) => setState(() => _selectedIndex = idx),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Beranda'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.receipt_long), label: 'Pesanan'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.kitchen), label: 'Produksi'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.inventory), label: 'Stok'),
-        ],
+        body: pages[_selectedIndex],
+        bottomNavigationBar: BottomNavigationBar(
+          currentIndex: _selectedIndex,
+          onTap: _selectTab,
+          items: const [
+            BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Beranda'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.receipt_long), label: 'Pesanan'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.kitchen), label: 'Produksi'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.inventory), label: 'Stok'),
+          ],
+        ),
       ),
     );
   }
@@ -703,113 +781,122 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
         children: [
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-            ),
+            decoration: AppTheme.warmCardDecoration(),
             child: Row(
               children: [
-                const CircleAvatar(
-                  radius: 24,
-                  backgroundColor: AppColors.softGreen,
-                  child: Text('RM',
-                      style: TextStyle(
-                          color: Colors.green, fontWeight: FontWeight.bold)),
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: AppColors.creamSurface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.accent),
+                  ),
+                  child: const Center(
+                    child: Text('RM',
+                        style: TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.bold)),
+                  ),
                 ),
                 const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Text('Raka Melati',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16)),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.softGreen,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text('Anak Owner',
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Text('Raka Melati',
                               style: TextStyle(
-                                  fontSize: 10, color: Colors.green)),
-                        ),
-                      ],
-                    ),
-                    const Text('Fokus Dapur Hari Ini',
-                        style: TextStyle(fontSize: 12, color: Colors.grey)),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.softGreen,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Antrean Produksi Aktif',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green,
-                            fontSize: 12)),
-                    Text('${queueOrders.length} Pesanan Siap Diproses',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green,
-                            fontSize: 16)),
-                  ],
-                ),
-                ElevatedButton(
-                  onPressed: _showManualOrderModal,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20)),
+                                  fontWeight: FontWeight.bold, fontSize: 16)),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppColors.warmPeach,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Text('Anak Owner',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primary)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      const Text('Fokus Dapur, Produksi & Verifikasi Driver',
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.textBrown)),
+                    ],
                   ),
-                  child: const Text('Input Pesanan',
-                      style: TextStyle(fontSize: 10, color: Colors.white)),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          PastryHeroBanner(
+            eyebrow: 'Antrean Produksi Aktif',
+            title: '${queueOrders.length} Pesanan Diproses',
+            subtitle:
+                '${readyForDriverOrders.length} pesanan siap diambil driver • ${_store.orders.length} total order',
+            icon: Icons.bakery_dining,
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              onPressed: _showManualOrderModal,
+              icon: const Icon(Icons.point_of_sale, color: Colors.white),
+              label: const Text(
+                'Input Pesanan Pelanggan',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
 
-          // Akses Cepat Waste & Stock Opname (Revisi Poin 5)
+          // Akses Cepat Produksi & Stok
           Row(
             children: [
               Expanded(
                 child: InkWell(
-                  onTap: _showManualOrderModal,
-                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _selectTab(2),
+                  borderRadius: BorderRadius.circular(18),
                   child: Container(
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Column(
+                    decoration: AppTheme.warmCardDecoration(),
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.add_shopping_cart,
-                            color: AppColors.primary),
-                        SizedBox(height: 8),
-                        Text('Input\nPesanan',
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: const BoxDecoration(
+                            color: AppColors.creamSurface,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.kitchen,
+                              color: AppColors.primary, size: 20),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text('Produksi\nDapur H-1',
                             style: TextStyle(
                                 fontWeight: FontWeight.bold, fontSize: 13)),
-                        Text('Catat order pelanggan',
-                            style: TextStyle(fontSize: 10, color: Colors.grey)),
+                        const Text('Cek takaran & proses',
+                            style: TextStyle(
+                                fontSize: 10, color: AppColors.textBrown)),
                       ],
                     ),
                   ),
@@ -818,25 +905,30 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
               const SizedBox(width: 12),
               Expanded(
                 child: InkWell(
-                  onTap: () => setState(() => _selectedIndex = 3),
-                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _selectTab(3),
+                  borderRadius: BorderRadius.circular(18),
                   child: Container(
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Column(
+                    decoration: AppTheme.warmCardDecoration(),
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.inventory_2_outlined,
-                            color: AppColors.primary),
-                        SizedBox(height: 8),
-                        Text('Lihat Stok\nBahan Baku',
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: const BoxDecoration(
+                            color: AppColors.creamSurface,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.inventory_2_outlined,
+                              color: AppColors.primary, size: 20),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text('Lihat Stok\nBahan Baku',
                             style: TextStyle(
                                 fontWeight: FontWeight.bold, fontSize: 13)),
-                        Text('Pantau ketersediaan',
-                            style: TextStyle(fontSize: 10, color: Colors.grey)),
+                        const Text('Pantau ketersediaan',
+                            style: TextStyle(
+                                fontSize: 10, color: AppColors.textBrown)),
                       ],
                     ),
                   ),
@@ -848,7 +940,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
 
           if (readyForDriverOrders.isNotEmpty) ...[
             InkWell(
-              onTap: () => setState(() => _selectedIndex = 1),
+              onTap: () => _selectTab(1),
               borderRadius: BorderRadius.circular(14),
               child: Container(
                 margin: const EdgeInsets.only(bottom: 16),
@@ -891,7 +983,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
 
           if (_store.openComplaintsCount > 0) ...[
             InkWell(
-              onTap: () => setState(() => _selectedIndex = 1),
+              onTap: () => _selectTab(1),
               child: Container(
                 margin: const EdgeInsets.only(bottom: 16),
                 padding: const EdgeInsets.all(12),
@@ -1077,28 +1169,7 @@ class _AnakOwnerDashboardState extends State<AnakOwnerDashboard> {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.primary),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: _showManualOrderModal,
-                icon: const Icon(Icons.point_of_sale, color: AppColors.primary),
-                label: const Text(
-                  'Input Pesanan (Pelanggan Toko)',
-                  style: TextStyle(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
+          const SizedBox(height: 16),
             if (readyForDriver.isNotEmpty) ...[
               const SizedBox(height: 18),
               const Text(

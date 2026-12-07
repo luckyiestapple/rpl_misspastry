@@ -8,6 +8,9 @@ class AppColors {
   static const Color accent = Color(0xFFF2C6C2);
   static const Color background = Color(0xFFFDF5F5);
   static const Color surface = Colors.white;
+  static const Color creamSurface = Color(0xFFFAF0EC);
+  static const Color warmPeach = Color(0xFFF6DFD8);
+  static const Color espresso = Color(0xFF6B3427);
   static const Color textDark = Color(0xFF2C1A16);
   static const Color textBrown = Color(0xFF8B5A50);
   static const Color softGreen = Color(0xFFE3F2E1);
@@ -17,6 +20,37 @@ class AppColors {
 }
 
 class AppTheme {
+  static TextStyle editorialDisplay({
+    double fontSize = 24,
+    Color color = AppColors.textDark,
+    FontWeight fontWeight = FontWeight.bold,
+  }) {
+    return GoogleFonts.playfairDisplay(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+    );
+  }
+
+  static BoxDecoration warmCardDecoration({
+    Color color = AppColors.surface,
+    Color borderColor = AppColors.border,
+    double radius = 18,
+  }) {
+    return BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: borderColor),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.primary.withValues(alpha: 0.06),
+          blurRadius: 12,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    );
+  }
+
   static ThemeData buildTheme(BuildContext context) {
     final base = ThemeData.light(useMaterial3: true);
     final textTheme = GoogleFonts.poppinsTextTheme(base.textTheme).apply(
@@ -109,12 +143,12 @@ class AppTheme {
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.surface,
         selectedItemColor: AppColors.primary,
-        unselectedItemColor: Colors.grey,
+        unselectedItemColor: AppColors.textBrown,
         selectedLabelStyle:
             TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
         unselectedLabelStyle: TextStyle(fontSize: 11),
         type: BottomNavigationBarType.fixed,
-        elevation: 8,
+        elevation: 10,
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: AppColors.surface,
