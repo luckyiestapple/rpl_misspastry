@@ -93,7 +93,8 @@ class ProduksiController extends BaseApiController
             return $this->gagal('Data produksi tidak valid.', 422, $this->validator->getErrors());
         }
 
-        $db      = db_connect();
+        $db = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
         $pesanan = $db->table('pesanan')->where('id_pesanan', $data['id_pesanan'])->get()->getRowArray();
         if (! $pesanan) {
             return $this->gagal('Pesanan tidak ditemukan.', 404);
@@ -120,6 +121,7 @@ class ProduksiController extends BaseApiController
             'catatan_kebutuhan_manual' => $data['catatan_kebutuhan_manual'] ?? null,
             'status_produksi'          => $statusProduksi,
             'is_kerja_harian_aktif'    => 1,
+            'sudah_potong_stok'        => 0,
         ]);
         $idProduksi = (int) $db->insertID();
 
@@ -136,7 +138,16 @@ class ProduksiController extends BaseApiController
             ]);
         }
 
+        $potongan = [];
         if ($statusProduksi === 'DALAM_PRODUKSI') {
+            $potongan = ProduksiService::potongStokDariPemakaian(
+                $db,
+                $idProduksi,
+                (int) $pesanan['id_pesanan'],
+                $pemakaianInput,
+                (int) $this->pengguna()['id_pengguna'],
+                'Pengurangan otomatis mulai produksi'
+            );
             $db->table('pesanan')->where('id_pesanan', $data['id_pesanan'])->update(['status_pesanan' => 'DALAM_PRODUKSI']);
             $db->table('log_status_pesanan')->insert([
                 'id_pesanan'        => $data['id_pesanan'],
@@ -150,7 +161,11 @@ class ProduksiController extends BaseApiController
         }
         $db->transComplete();
 
-        return $this->ok(['id_produksi' => $idProduksi], 'Data produksi berhasil disimpan', 201);
+        return $this->ok(
+            ['id_produksi' => $idProduksi, 'potongan_stok' => $potongan],
+            'Stok berhasil dipotong otomatis! Produksi dimulai.',
+            201
+        );
     }
 
     /**

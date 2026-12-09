@@ -19,6 +19,7 @@ class PesananModel extends Model
         'tanggal_pemesanan',
         'tanggal_kebutuhan',
         'nama_kurir',
+        'waktu_serah_terima',
         'tanggal_diterima',
         'catatan_pesanan',
         'total_transaksi',

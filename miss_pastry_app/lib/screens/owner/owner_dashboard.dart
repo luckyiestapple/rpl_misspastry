@@ -6,6 +6,7 @@ import '../../widgets/pastry_ui.dart';
 import '../auth/login_screen.dart';
 import '../anak_owner/sisa_produksi_screen.dart';
 import '../shared/stock_opname_screen.dart';
+import 'akses_anak_owner.dart';
 import 'kelola_resep_screen.dart';
 import 'pembelian_bahan_screen.dart';
 
@@ -287,65 +288,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   void _showAnakOwnerPermissionsDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDState) => AlertDialog(
-          title: const Text('Izin Akses Anak Owner',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: _store.anakOwnerList.isEmpty
-                ? const Text('Belum ada akun Anak Owner.')
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: _store.anakOwnerList.map((u) {
-                      final id = int.parse(u['id_pengguna'].toString());
-                      final keuangan =
-                          u['izin_akses_keuangan'].toString() == '1' ||
-                              u['izin_akses_keuangan'] == true;
-                      final resep = u['izin_lihat_resep'].toString() == '1' ||
-                          u['izin_lihat_resep'] == true;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(u['nama'].toString(),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold)),
-                          SwitchListTile(
-                            title: const Text('Lihat Laporan Keuangan',
-                                style: TextStyle(fontSize: 12)),
-                            value: keuangan,
-                            onChanged: (v) async {
-                              await _store.updateAnakOwnerPermission(id,
-                                  aksesKeuangan: v);
-                              setDState(() {});
-                            },
-                          ),
-                          SwitchListTile(
-                            title: const Text('Lihat Resep',
-                                style: TextStyle(fontSize: 12)),
-                            value: resep,
-                            onChanged: (v) async {
-                              await _store.updateAnakOwnerPermission(id,
-                                  lihatResep: v);
-                              setDState(() {});
-                            },
-                          ),
-                          const Divider(),
-                        ],
-                      );
-                    }).toList(),
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Tutup'),
-            ),
-          ],
-        ),
-      ),
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AksesAnakOwnerScreen()),
     );
   }
 
@@ -1383,7 +1328,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               _buildMenuCard(
                 Icons.admin_panel_settings_outlined,
                 'Izin Akses\nAnak Owner',
-                '${_store.anakOwnerList.length} Akun',
+                'Raka Melati',
                 onTap: _showAnakOwnerPermissionsDialog,
               ),
             ],

@@ -523,8 +523,12 @@ class DummyDataStore extends ChangeNotifier {
             'paymentMethod': m['metode_pembayaran'] ?? 'QRIS',
             'paymentProof': m['bukti_pembayaran'] ?? '',
             'paymentDate': m['tanggal_pembayaran'] ?? '',
-            'deliveryMethod': m['nama_kurir'] != null ? 'Kurir' : 'Ambil / Kurir',
+            'deliveryMethod': (m['nama_driver'] ?? m['nama_kurir']) != null
+                ? 'Kurir'
+                : 'Ambil / Kurir',
             'namaKurir': m['nama_kurir'],
+            'namaDriver': m['nama_driver'] ?? m['nama_kurir'],
+            'waktuSerahTerima': m['waktu_serah_terima'] ?? '',
             'tanggalDiterima': m['tanggal_diterima'],
             'scheduleTime': m['tanggal_kebutuhan'] ?? '-',
             'source': m['sumber_pesanan'] ?? 'Aplikasi',
@@ -960,18 +964,54 @@ class DummyDataStore extends ChangeNotifier {
     return null;
   }
 
+  Future<Map<String, dynamic>> saveDriverInfo({
+    required String orderId,
+    required String namaDriver,
+  }) async {
+    final rawId = _resolveRawOrderId(orderId);
+    if (rawId == null) {
+      return {'success': false, 'message': 'ID pesanan tidak valid'};
+    }
+    try {
+      final res = await ApiService.put('/pesanan/$rawId/info-driver', {
+        'nama_driver': namaDriver.trim(),
+      });
+      if (res is Map && res['status'] == true) {
+        await fetchOrders();
+        notifyListeners();
+        return {
+          'success': true,
+          'data': res['data'],
+          'message':
+              res['message'] ?? 'Info driver berhasil disimpan & disinkronkan.',
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ??
+            'Gagal menyimpan info driver',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
   Future<Map<String, dynamic>> confirmQueueCodeByDriver({
-    required String kodeAntrian,
+    String? kodeAntrian,
     String? orderId,
     String? namaKurir,
   }) async {
     final rawId = orderId != null ? _resolveRawOrderId(orderId) : null;
+    final cleanKode = (kodeAntrian ?? '').trim();
+    final cleanDriver = (namaKurir ?? '').trim();
     try {
       final res = await ApiService.post('/pesanan/konfirmasi-antrian', {
-        'kode_antrian': kodeAntrian.trim(),
+        if (cleanKode.isNotEmpty) 'kode_antrian': cleanKode,
         'id_pesanan': ?rawId,
-        if (namaKurir != null && namaKurir.trim().isNotEmpty)
-          'nama_kurir': namaKurir.trim(),
+        if (cleanDriver.isNotEmpty) ...{
+          'nama_kurir': cleanDriver,
+          'nama_driver': cleanDriver,
+        },
       });
       if (res is Map && res['status'] == true) {
         await fetchOrders();
@@ -1059,11 +1099,13 @@ class DummyDataStore extends ChangeNotifier {
     if (res is Map && res['status'] == true) {
       await fetchProductions();
       await fetchOrders();
+      await fetchIngredients();
+      await fetchStockHistory();
       notifyListeners();
       return {
         'success': true,
         'data': res['data'],
-        'message': res['message'] ?? 'Produksi dimulai (H-1 valid).'
+        'message': res['message'] ?? 'Stok berhasil dipotong otomatis!'
       };
     }
     return {

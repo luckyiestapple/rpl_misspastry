@@ -17,15 +17,19 @@ class ProduksiService
 
     public static function ensureKodeAntrianColumn(BaseConnection $db): void
     {
-        if ($db->fieldExists('kode_antrian', 'pesanan')) {
-            return;
+        if (! $db->fieldExists('kode_antrian', 'pesanan')) {
+            $db->query('ALTER TABLE pesanan ADD COLUMN kode_antrian VARCHAR(20) NULL AFTER id_pesanan');
+            try {
+                $db->query('ALTER TABLE pesanan ADD UNIQUE KEY uniq_pesanan_kode_antrian (kode_antrian)');
+            } catch (\Throwable $e) {
+                // Abaikan jika index sudah ada
+            }
         }
-
-        $db->query('ALTER TABLE pesanan ADD COLUMN kode_antrian VARCHAR(20) NULL AFTER id_pesanan');
-        try {
-            $db->query('ALTER TABLE pesanan ADD UNIQUE KEY uniq_pesanan_kode_antrian (kode_antrian)');
-        } catch (\Throwable $e) {
-            // Abaikan jika index sudah ada
+        if (! $db->fieldExists('waktu_serah_terima', 'pesanan')) {
+            $db->query('ALTER TABLE pesanan ADD COLUMN waktu_serah_terima DATETIME NULL AFTER nama_kurir');
+        }
+        if (! $db->fieldExists('sudah_potong_stok', 'produksi')) {
+            $db->query('ALTER TABLE produksi ADD COLUMN sudah_potong_stok TINYINT(1) NOT NULL DEFAULT 0 AFTER is_kerja_harian_aktif');
         }
     }
 
@@ -95,18 +99,18 @@ class ProduksiService
     }
 
     /**
-     * Memotong stok bahan baku dari pemakaian produksi, mengubah status pesanan ke PESANAN_SIAP,
-     * dan memastikan kode_antrian terisi.
+     * Memotong stok_bahan berdasarkan daftar pemakaian bahan produksi dan mencatat riwayat_stok.
      */
-    public static function selesaikanProduksiDanSiapkanPesanan(
+    public static function potongStokDariPemakaian(
         BaseConnection $db,
         int $idProduksi,
-        array $pesanan,
+        int $idPesanan,
         array $pemakaian,
-        int $userId
-    ): string {
-        self::ensureKodeAntrianColumn($db);
-        $now = date('Y-m-d H:i:s');
+        int $userId,
+        string $label = 'Pengurangan otomatis produksi'
+    ): array {
+        $now      = date('Y-m-d H:i:s');
+        $dipotong = [];
 
         foreach ($pemakaian as $p) {
             $idBahan = (int) ($p['id_bahan'] ?? 0);
@@ -138,9 +142,55 @@ class ProduksiService
                 'jumlah_perubahan' => $pakaiDalamSatuanStok,
                 'stok_sebelum'     => $stokSebelum,
                 'stok_sesudah'     => $stokSesudah,
-                'keterangan'       => "Pengurangan otomatis produksi selesai (Pesanan #{$pesanan['id_pesanan']}, Produksi #{$idProduksi})",
+                'keterangan'       => "{$label} (Pesanan #{$idPesanan}, Produksi #{$idProduksi})",
                 'waktu_mutasi'     => $now,
             ]);
+
+            $dipotong[] = [
+                'id_bahan'     => $idBahan,
+                'nama_bahan'   => $bahan['nama_bahan'],
+                'dipotong'     => $pakaiDalamSatuanStok,
+                'satuan'       => $bahan['satuan'],
+                'stok_sebelum' => $stokSebelum,
+                'stok_sesudah' => $stokSesudah,
+            ];
+        }
+
+        if ($idProduksi > 0 && $db->fieldExists('sudah_potong_stok', 'produksi')) {
+            $db->table('produksi')->where('id_produksi', $idProduksi)->update([
+                'sudah_potong_stok' => 1,
+            ]);
+        }
+
+        return $dipotong;
+    }
+
+    /**
+     * Memotong stok bahan baku dari pemakaian produksi (jika belum dipotong saat mulai),
+     * mengubah status pesanan ke PESANAN_SIAP, dan memastikan kode_antrian terisi.
+     */
+    public static function selesaikanProduksiDanSiapkanPesanan(
+        BaseConnection $db,
+        int $idProduksi,
+        array $pesanan,
+        array $pemakaian,
+        int $userId
+    ): string {
+        self::ensureKodeAntrianColumn($db);
+        $now = date('Y-m-d H:i:s');
+
+        $produksiRow = $db->table('produksi')->where('id_produksi', $idProduksi)->get()->getRowArray();
+        $sudahPotong = (int) ($produksiRow['sudah_potong_stok'] ?? 0) === 1;
+
+        if (! $sudahPotong) {
+            self::potongStokDariPemakaian(
+                $db,
+                $idProduksi,
+                (int) $pesanan['id_pesanan'],
+                $pemakaian,
+                $userId,
+                'Pengurangan otomatis produksi selesai'
+            );
         }
 
         $kodeAntrian = ! empty($pesanan['kode_antrian'])
