@@ -328,10 +328,12 @@ class _SisaProduksiScreenState extends State<SisaProduksiScreen>
     final lockedUnit = (selectedIng['unit'] ?? 'kg').toString();
     final isLainnya = _selectedIngredientReason == 'Lainnya';
 
-    final adjustmentLogs = _store.stockHistory
-        .where((h) =>
-            h['jenis_mutasi'] == 'Penyesuaian' || h['jenis_mutasi'] == 'Keluar')
-        .toList();
+    final adjustmentLogs = _store.stockHistory.where((h) {
+      final isOpname = h['stok_nyata'] != null || h['selisih'] != null;
+      if (isOpname) return false;
+      return h['jenis_mutasi'] == 'Penyesuaian' ||
+          h['jenis_mutasi'] == 'Keluar';
+    }).toList();
 
     return RefreshIndicator(
       onRefresh: _refreshFromServer,

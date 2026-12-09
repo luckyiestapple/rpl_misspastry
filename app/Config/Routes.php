@@ -14,6 +14,7 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
     // Publik
     $routes->get('health', 'HealthController::index');
     $routes->get('produk/gambar/(:segment)', 'ProdukController::gambar/$1');
+    $routes->get('pesanan/bukti-pembayaran/(:segment)', 'PesananController::buktiPembayaran/$1');
     $routes->post('auth/register', 'AuthController::register');   // SD-02 Registrasi
     $routes->post('auth/login', 'AuthController::login');         // SD-01 Login
 
@@ -81,6 +82,7 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
             $routes->delete('stok-bahan/(:num)', 'StokBahanController::delete/$1');
             $routes->post('stok-bahan/pembelian', 'StokBahanController::pembelian');
             $routes->post('stok-bahan/opname', 'StokBahanController::opname');
+            $routes->post('stok-bahan/opname/reset-mingguan', 'StokBahanController::resetMingguanOpname');
 
             $routes->post('pengeluaran', 'PengeluaranController::create');
             $routes->put('pengeluaran/(:num)', 'PengeluaranController::update/$1');

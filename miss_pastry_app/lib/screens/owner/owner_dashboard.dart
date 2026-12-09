@@ -20,6 +20,41 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   final DummyDataStore _store = DummyDataStore.instance;
   int _selectedIndex = 0;
   final List<int> _tabHistory = [0];
+  bool _isLoadingReport = false;
+  bool _isResettingOpname = false;
+
+  String _todayIso() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  String _currentMonthIso() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _applyReportFilter(String filterType) async {
+    if (_isLoadingReport) return;
+    setState(() => _isLoadingReport = true);
+    late final Map<String, dynamic> res;
+    if (filterType == 'TODAY') {
+      res = await _store.fetchFinanceReport(tanggal: _todayIso());
+    } else if (filterType == 'MONTH') {
+      res = await _store.fetchFinanceReport(bulan: _currentMonthIso());
+    } else {
+      res = await _store.fetchFinanceReport();
+    }
+    if (!mounted) return;
+    setState(() => _isLoadingReport = false);
+    if (res['success'] != true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message'] ?? 'Gagal memuat laporan'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
 
   void _selectTab(int idx) {
     if (idx == _selectedIndex) return;
@@ -217,8 +252,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                               '${p['category']} • ${_store.formatRupiah(p['price'] as int)} • ${p['status']}',
                               style: const TextStyle(fontSize: 11)),
                           trailing: IconButton(
+                            tooltip:
+                                aktif ? 'Nonaktifkan Produk' : 'Aktifkan Produk',
                             icon: Icon(
-                              aktif ? Icons.visibility_off : Icons.check_circle,
+                              aktif ? Icons.cancel : Icons.check_circle,
                               color: aktif ? Colors.red : Colors.green,
                             ),
                             onPressed: () async {
@@ -444,6 +481,532 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     );
   }
 
+  Future<void> _showPaymentProofDialog(Map<String, dynamic> order) async {
+    final proofPath = (order['paymentProof'] ?? '').toString().trim();
+    final proofUrl = DummyDataStore.resolvePaymentProofUrl(proofPath);
+    final isUnpaid = order['paymentStatus'] == 'BELUM_LUNAS';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: AppColors.background,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Bukti Pembayaran • ${order['id']}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              color: AppColors.textDark,
+                            ),
+                          ),
+                          Text(
+                            '${order['customerName']} • ${order['paymentMethod'] ?? 'QRIS'}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textBrown,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _store.formatRupiah(order['totalPrice'] as int),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: isUnpaid
+                              ? AppColors.softAmber
+                              : AppColors.softGreen,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          isUnpaid ? 'Menunggu Konfirmasi' : 'Lunas',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isUnpaid ? Colors.orange : Colors.green,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    width: double.infinity,
+                    height: 320,
+                    color: Colors.white,
+                    child: proofUrl.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Gambar bukti pembayaran tidak tersedia.',
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          )
+                        : InteractiveViewer(
+                            minScale: 0.8,
+                            maxScale: 4.0,
+                            child: Image.network(
+                              proofUrl,
+                              fit: BoxFit.contain,
+                              headers: const {
+                                'ngrok-skip-browser-warning': 'true',
+                              },
+                              loadingBuilder: (c, child, progress) {
+                                if (progress == null) return child;
+                                return const Center(
+                                  child: CircularProgressIndicator(),
+                                );
+                              },
+                              errorBuilder: (_, _, _) => const Center(
+                                child: Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.broken_image_outlined,
+                                          size: 40, color: Colors.grey),
+                                      SizedBox(height: 8),
+                                      Text(
+                                        'Gagal memuat gambar bukti pembayaran.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            fontSize: 12, color: Colors.grey),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Tutup'),
+                      ),
+                    ),
+                    if (isUnpaid) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.green),
+                          onPressed: () async {
+                            final res = await _store
+                                .confirmOrderPaid(order['id'] as String);
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(res['message'] ??
+                                    'Pembayaran dikonfirmasi lunas'),
+                                backgroundColor: res['success'] == true
+                                    ? Colors.green
+                                    : Colors.red,
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.check_circle_outline,
+                              color: Colors.white, size: 16),
+                          label: const Text(
+                            'Konfirmasi Lunas',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showOwnerNotificationsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => AnimatedBuilder(
+        animation: _store,
+        builder: (ctx, _) {
+          final proofOrders = [
+            ..._store.pendingPaymentProofOrders,
+            ..._store.paymentProofOrders
+                .where((o) => o['paymentStatus'] != 'BELUM_LUNAS'),
+          ];
+          final openComplaints =
+              _store.complaints.where((c) => c['status'] != 'Selesai').toList();
+
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.82,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Notifikasi Owner',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textDark,
+                            ),
+                          ),
+                          Text(
+                            'Bukti pembayaran customer & komplain masuk',
+                            style: TextStyle(
+                                fontSize: 11, color: AppColors.textBrown),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        const Text(
+                          'Bukti Pembayaran Customer',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (proofOrders.isEmpty)
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Text(
+                              'Belum ada bukti pembayaran yang diunggah customer.',
+                              style:
+                                  TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          )
+                        else
+                          ...proofOrders.map((order) {
+                            final isUnpaid =
+                                order['paymentStatus'] == 'BELUM_LUNAS';
+                            final proofUrl =
+                                DummyDataStore.resolvePaymentProofUrl(
+                                    (order['paymentProof'] ?? '').toString());
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isUnpaid
+                                      ? Colors.orange.shade200
+                                      : AppColors.border,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: proofUrl.isEmpty
+                                            ? Container(
+                                                width: 48,
+                                                height: 48,
+                                                color: AppColors.creamSurface,
+                                                child: const Icon(
+                                                    Icons.receipt_long,
+                                                    color: AppColors.primary),
+                                              )
+                                            : Image.network(
+                                                proofUrl,
+                                                width: 48,
+                                                height: 48,
+                                                fit: BoxFit.cover,
+                                                headers: const {
+                                                  'ngrok-skip-browser-warning':
+                                                      'true',
+                                                },
+                                                errorBuilder: (_, _, _) =>
+                                                    Container(
+                                                  width: 48,
+                                                  height: 48,
+                                                  color: AppColors.creamSurface,
+                                                  child: const Icon(
+                                                      Icons.image_outlined,
+                                                      color: AppColors.primary),
+                                                ),
+                                              ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${order['id']} • ${order['customerName']}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${_store.formatRupiah(order['totalPrice'] as int)} • ${order['paymentMethod'] ?? 'QRIS'}',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: AppColors.textBrown,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: isUnpaid
+                                              ? AppColors.softAmber
+                                              : AppColors.softGreen,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          isUnpaid ? 'Baru' : 'Lunas',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: isUnpaid
+                                                ? Colors.orange
+                                                : Colors.green,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            _showPaymentProofDialog(order),
+                                        icon: const Icon(Icons.image_outlined,
+                                            size: 15),
+                                        label: const Text('Lihat Bukti Bayar',
+                                            style: TextStyle(fontSize: 11)),
+                                      ),
+                                      if (isUnpaid) ...[
+                                        const SizedBox(width: 8),
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                              backgroundColor: Colors.green),
+                                          onPressed: () async {
+                                            final res =
+                                                await _store.confirmOrderPaid(
+                                                    order['id'] as String);
+                                            if (!mounted) return;
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(res['message'] ??
+                                                    'Pembayaran lunas'),
+                                                backgroundColor:
+                                                    res['success'] == true
+                                                        ? Colors.green
+                                                        : Colors.red,
+                                              ),
+                                            );
+                                          },
+                                          icon: const Icon(Icons.check,
+                                              color: Colors.white, size: 15),
+                                          label: const Text('Lunas',
+                                              style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11)),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Komplain Pelanggan Aktif',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (openComplaints.isEmpty)
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Text(
+                              'Tidak ada komplain aktif.',
+                              style:
+                                  TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          )
+                        else
+                          ...openComplaints.map(
+                            (c) => Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: ListTile(
+                                title: Text(
+                                  '${c['category']} • ${c['orderId']}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13),
+                                ),
+                                subtitle: Text(
+                                  '${c['customerName']}: ${c['message']}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                trailing: TextButton(
+                                  onPressed: () {
+                                    Navigator.pop(ctx);
+                                    _selectTab(1);
+                                  },
+                                  child: const Text('Buka'),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _handleResetWeeklyOpname() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset Riwayat Opname Mingguan?',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: const Text(
+          'Riwayat penyesuaian stock opname minggu ini akan direset dari tampilan laporan mingguan (data stok tetap tersimpan). Lanjutkan?',
+          style: TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset Mingguan',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() => _isResettingOpname = true);
+    final res = await _store.resetWeeklyOpnameHistory();
+    if (!mounted) return;
+    setState(() => _isResettingOpname = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message'] ?? 'Riwayat opname mingguan direset'),
+        backgroundColor: res['success'] == true ? Colors.green : Colors.red,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -482,20 +1045,34 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               alignment: Alignment.center,
               children: [
                 IconButton(
+                  tooltip: 'Notifikasi Owner',
                   icon: const Icon(Icons.notifications_none,
                       color: AppColors.textDark),
-                  onPressed: () => _selectTab(1),
+                  onPressed: _showOwnerNotificationsSheet,
                 ),
-                if (_store.openComplaintsCount > 0)
+                if (_store.ownerNotificationCount > 0)
                   Positioned(
-                    right: 10,
-                    top: 10,
+                    right: 6,
+                    top: 6,
                     child: Container(
-                      width: 9,
-                      height: 9,
-                      decoration: const BoxDecoration(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 1),
+                      constraints:
+                          const BoxConstraints(minWidth: 16, minHeight: 16),
+                      decoration: BoxDecoration(
                         color: Colors.red,
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        _store.ownerNotificationCount > 9
+                            ? '9+'
+                            : '${_store.ownerNotificationCount}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
@@ -657,6 +1234,39 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             fontWeight: FontWeight.bold)),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+
+          // Banner Bukti Pembayaran Customer Baru
+          if (_store.pendingPaymentProofOrders.isNotEmpty) ...[
+            InkWell(
+              onTap: _showOwnerNotificationsSheet,
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.softGreen,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.green.shade200),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.receipt_long, color: Colors.green),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        '${_store.pendingPaymentProofOrders.length} bukti pembayaran customer masuk & menunggu verifikasi.',
+                        style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textDark),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: Colors.green),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -1054,43 +1664,85 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             ),
                           ],
                         ),
-                        if (order['paymentStatus'] == 'BELUM_LUNAS') ...[
+                        if ((order['paymentProof'] ?? '')
+                                .toString()
+                                .trim()
+                                .isNotEmpty ||
+                            order['paymentStatus'] == 'BELUM_LUNAS') ...[
                           const SizedBox(height: 8),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Text(
-                                'Pembayaran: Belum Lunas',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.orange,
-                                    fontWeight: FontWeight.w600),
-                              ),
-                              TextButton.icon(
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 4),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
+                              if (order['paymentStatus'] == 'BELUM_LUNAS')
+                                const Text(
+                                  'Pembayaran: Belum Lunas',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.orange,
+                                      fontWeight: FontWeight.w600),
+                                )
+                              else
+                                const Text(
+                                  'Pembayaran: Lunas',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.green,
+                                      fontWeight: FontWeight.w600),
                                 ),
-                                onPressed: () async {
-                                  final res = await _store
-                                      .confirmOrderPaid(order['id'] as String);
-                                  if (!context.mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(res['message'] ?? 'Lunas'),
-                                      backgroundColor: res['success'] == true
-                                          ? Colors.green
-                                          : Colors.red,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if ((order['paymentProof'] ?? '')
+                                      .toString()
+                                      .trim()
+                                      .isNotEmpty)
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () =>
+                                          _showPaymentProofDialog(order),
+                                      icon: const Icon(Icons.image_outlined,
+                                          size: 14),
+                                      label: const Text('Lihat Bukti',
+                                          style: TextStyle(fontSize: 11)),
                                     ),
-                                  );
-                                },
-                                icon: const Icon(Icons.payments_outlined,
-                                    size: 14),
-                                label: const Text('Tandai Lunas',
-                                    style: TextStyle(fontSize: 11)),
+                                  if (order['paymentStatus'] == 'BELUM_LUNAS')
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 4),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () async {
+                                        final res = await _store
+                                            .confirmOrderPaid(
+                                                order['id'] as String);
+                                        if (!context.mounted) return;
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content:
+                                                Text(res['message'] ?? 'Lunas'),
+                                            backgroundColor:
+                                                res['success'] == true
+                                                    ? Colors.green
+                                                    : Colors.red,
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.payments_outlined,
+                                          size: 14),
+                                      label: const Text('Tandai Lunas',
+                                          style: TextStyle(fontSize: 11)),
+                                    ),
+                                ],
                               ),
                             ],
                           ),
@@ -1484,7 +2136,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           ? 'kg'
                           : satCtrl.text.trim(),
                     );
-                    if (!context.mounted) return;
+                    if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(res['message'] ?? 'Bahan ditambahkan'),
@@ -1588,196 +2240,369 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     final keuntungan =
         (_store.financeSummary['estimasi_keuntungan'] as num?)?.toDouble() ??
             0.0;
+    final weeklyOpnames = _store.weeklyOpnameHistory;
+    final stockMutations = _store.nonOpnameReportStockHistory;
+    final activeFilter = _store.reportFilterType;
+    final periodLabel = activeFilter == 'TODAY'
+        ? 'Hari Ini (${_todayIso()})'
+        : activeFilter == 'MONTH'
+            ? 'Bulan Ini (${_currentMonthIso()})'
+            : 'Semua Waktu';
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Laporan Keuangan & Operasional',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textDark,
-                ),
-              ),
-              ElevatedButton.icon(
-                style:
-                    ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-                onPressed: _showAddExpenseDialog,
-                icon: const Icon(Icons.add, color: Colors.white, size: 16),
-                label: const Text('Pengeluaran',
-                    style: TextStyle(color: Colors.white, fontSize: 11)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            children: [
-              ActionChip(
-                label: const Text('Semua', style: TextStyle(fontSize: 11)),
-                onPressed: () => _store.fetchFinanceReport(),
-              ),
-              ActionChip(
-                label: const Text('Hari Ini', style: TextStyle(fontSize: 11)),
-                onPressed: () {
-                  final now = DateTime.now();
-                  final tgl =
-                      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-                  _store.fetchFinanceReport(tanggal: tgl);
-                },
-              ),
-              ActionChip(
-                label: const Text('Bulan Ini', style: TextStyle(fontSize: 11)),
-                onPressed: () {
-                  final now = DateTime.now();
-                  final bln =
-                      '${now.year}-${now.month.toString().padLeft(2, '0')}';
-                  _store.fetchFinanceReport(bulan: bln);
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _buildReportStatCard(
-            'Total Pemasukan (Lunas)',
-            _store.formatRupiah(pemasukan),
-            Icons.payments_outlined,
-            AppColors.softGreen,
-            Colors.green,
-          ),
-          _buildReportStatCard(
-            'Total Pengeluaran Operasional',
-            _store.formatRupiah(pengeluaran),
-            Icons.money_off_outlined,
-            AppColors.softRed,
-            Colors.red,
-          ),
-          _buildReportStatCard(
-            'Estimasi Keuntungan',
-            _store.formatRupiah(keuntungan),
-            Icons.trending_up,
-            AppColors.softAmber,
-            Colors.orange,
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Riwayat Pengeluaran Terbaru',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textDark,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (_store.expenses.isEmpty)
-            const Text('Belum ada catatan pengeluaran pada periode ini.',
-                style: TextStyle(fontSize: 12, color: Colors.grey))
-          else
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _store.expenses.length,
-              itemBuilder: (context, index) {
-                final e = _store.expenses[index];
-                final nom = double.tryParse(e['nominal'].toString()) ?? 0.0;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
+    return RefreshIndicator(
+      onRefresh: () => _applyReportFilter(activeFilter),
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Laporan Keuangan & Operasional',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textDark,
+                    ),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary),
+                  onPressed: _showAddExpenseDialog,
+                  icon: const Icon(Icons.add, color: Colors.white, size: 16),
+                  label: const Text('Pengeluaran',
+                      style: TextStyle(color: Colors.white, fontSize: 11)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  label: Text(
+                    'Semua',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: activeFilter == 'ALL'
+                          ? Colors.white
+                          : AppColors.textDark,
+                    ),
+                  ),
+                  selected: activeFilter == 'ALL',
+                  selectedColor: AppColors.primary,
+                  checkmarkColor: Colors.white,
+                  backgroundColor: Colors.white,
+                  onSelected: (_) => _applyReportFilter('ALL'),
+                ),
+                ChoiceChip(
+                  label: Text(
+                    'Hari Ini',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: activeFilter == 'TODAY'
+                          ? Colors.white
+                          : AppColors.textDark,
+                    ),
+                  ),
+                  selected: activeFilter == 'TODAY',
+                  selectedColor: AppColors.primary,
+                  checkmarkColor: Colors.white,
+                  backgroundColor: Colors.white,
+                  onSelected: (_) => _applyReportFilter('TODAY'),
+                ),
+                ChoiceChip(
+                  label: Text(
+                    'Bulan Ini',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: activeFilter == 'MONTH'
+                          ? Colors.white
+                          : AppColors.textDark,
+                    ),
+                  ),
+                  selected: activeFilter == 'MONTH',
+                  selectedColor: AppColors.primary,
+                  checkmarkColor: Colors.white,
+                  backgroundColor: Colors.white,
+                  onSelected: (_) => _applyReportFilter('MONTH'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Periode aktif: $periodLabel',
+              style: const TextStyle(fontSize: 11, color: AppColors.textBrown),
+            ),
+            if (_isLoadingReport) ...[
+              const SizedBox(height: 8),
+              const LinearProgressIndicator(minHeight: 3),
+            ],
+            const SizedBox(height: 12),
+            _buildReportStatCard(
+              'Total Pemasukan (Lunas)',
+              _store.formatRupiah(pemasukan),
+              Icons.payments_outlined,
+              AppColors.softGreen,
+              Colors.green,
+            ),
+            _buildReportStatCard(
+              'Total Pengeluaran Operasional',
+              _store.formatRupiah(pengeluaran),
+              Icons.money_off_outlined,
+              AppColors.softRed,
+              Colors.red,
+            ),
+            _buildReportStatCard(
+              'Estimasi Keuntungan',
+              _store.formatRupiah(keuntungan),
+              Icons.trending_up,
+              AppColors.softAmber,
+              Colors.orange,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Riwayat Pengeluaran Terbaru',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textDark,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_store.expenses.isEmpty)
+              const Text('Belum ada catatan pengeluaran pada periode ini.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey))
+            else
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _store.expenses.length,
+                itemBuilder: (context, index) {
+                  final e = _store.expenses[index];
+                  final nom = double.tryParse(e['nominal'].toString()) ?? 0.0;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(e['kategori']?.toString() ?? '-',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12)),
+                              Text(
+                                  '${e['keterangan'] ?? '-'} • ${e['tanggal_pengeluaran'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontSize: 10, color: Colors.grey)),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '-${_store.formatRupiah(nom)}',
+                          style: const TextStyle(
+                              color: Colors.red,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(e['kategori']?.toString() ?? '-',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 12)),
-                            Text(
-                                '${e['keterangan'] ?? '-'} • ${e['tanggal_pengeluaran'] ?? ''}',
-                                style: const TextStyle(
-                                    fontSize: 10, color: Colors.grey)),
-                          ],
+                      Text(
+                        'Riwayat Penyesuaian Stock Opname',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textDark,
                         ),
                       ),
                       Text(
-                        '-${_store.formatRupiah(nom)}',
-                        style: const TextStyle(
-                            color: Colors.red,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12),
+                        'Direset otomatis per minggu (Senin 00:00 WIB)',
+                        style: TextStyle(fontSize: 10, color: Colors.grey),
                       ),
                     ],
                   ),
-                );
-              },
-            ),
-          const SizedBox(height: 16),
-          const Text(
-            'Riwayat Mutasi Stok Terbaru',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textDark,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _store.stockHistory.length,
-            itemBuilder: (context, index) {
-              final w = _store.stockHistory[index];
-              final qty =
-                  double.tryParse(w['jumlah_perubahan'].toString()) ?? 0.0;
-              final isMasuk = w['jenis_mutasi'] == 'Masuk';
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(w['nama_bahan']?.toString() ?? '-',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 12)),
-                          Text(
-                              '${w['keterangan'] ?? '-'} • ${w['waktu_mutasi'] ?? ''}',
-                              style: const TextStyle(
-                                  fontSize: 10, color: Colors.grey)),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      '${isMasuk ? '+' : '-'}${_store.formatQuantity(qty, (w['satuan'] ?? 'kg').toString())}',
-                      style: TextStyle(
-                          color: isMasuk ? Colors.green : Colors.red,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12),
-                    ),
-                  ],
+                TextButton.icon(
+                  onPressed:
+                      _isResettingOpname ? null : _handleResetWeeklyOpname,
+                  icon: const Icon(Icons.restart_alt, size: 16),
+                  label: Text(
+                    _isResettingOpname ? 'Mereset...' : 'Reset Mingguan',
+                    style: const TextStyle(fontSize: 11),
+                  ),
                 ),
-              );
-            },
-          ),
-        ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (weeklyOpnames.isEmpty)
+              const Text(
+                'Belum ada riwayat penyesuaian stock opname minggu ini.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              )
+            else
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: weeklyOpnames.length,
+                itemBuilder: (context, index) {
+                  final op = weeklyOpnames[index];
+                  final sys =
+                      double.tryParse(op['stok_sebelum'].toString()) ?? 0.0;
+                  final phy = double.tryParse(
+                          (op['stok_nyata'] ?? op['stok_sesudah']).toString()) ??
+                      0.0;
+                  final diff = double.tryParse(
+                          (op['selisih'] ?? (phy - sys)).toString()) ??
+                      0.0;
+                  final unit = (op['satuan'] ?? 'kg').toString();
+                  final isSurplus = diff >= 0;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (op['nama_bahan'] ?? '-').toString(),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
+                              Text(
+                                'Sistem: ${_store.formatQuantity(sys, unit)} → Fisik: ${_store.formatQuantity(phy, unit)}',
+                                style: const TextStyle(
+                                    fontSize: 11, color: AppColors.textBrown),
+                              ),
+                              Text(
+                                '${op['keterangan'] ?? '-'} • ${op['dicatat_oleh_nama'] ?? '-'} (${op['waktu_mutasi'] ?? ''})',
+                                style: const TextStyle(
+                                    fontSize: 10, color: Colors.grey),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isSurplus
+                                ? AppColors.softGreen
+                                : AppColors.softRed,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${isSurplus ? '+' : '-'}${_store.formatQuantity(diff.abs(), unit)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: isSurplus ? Colors.green : Colors.red,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            const SizedBox(height: 16),
+            const Text(
+              'Riwayat Mutasi Stok Terbaru',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textDark,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (stockMutations.isEmpty)
+              const Text(
+                'Belum ada mutasi stok pada periode ini.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              )
+            else
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: stockMutations.length,
+                itemBuilder: (context, index) {
+                  final w = stockMutations[index];
+                  final qty =
+                      double.tryParse(w['jumlah_perubahan'].toString()) ?? 0.0;
+                  final isMasuk = w['jenis_mutasi'] == 'Masuk';
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(w['nama_bahan']?.toString() ?? '-',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12)),
+                              Text(
+                                  '${w['keterangan'] ?? '-'} • ${w['waktu_mutasi'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontSize: 10, color: Colors.grey)),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '${isMasuk ? '+' : '-'}${_store.formatQuantity(qty, (w['satuan'] ?? 'kg').toString())}',
+                          style: TextStyle(
+                              color: isMasuk ? Colors.green : Colors.red,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
       ),
     );
   }

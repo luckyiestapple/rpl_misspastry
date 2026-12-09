@@ -43,16 +43,6 @@ class CatalogService
                 'updated_at'          => $now,
             ],
             [
-                'nama_kue'            => 'Cake Tray (36 Kue)',
-                'kategori'            => 'Cake Tray',
-                'harga'               => 145000,
-                'foto_url'            => 'assets/images/cake_tray_1.jpg',
-                'deskripsi'           => 'Cake tray mika eksklusif tutup bening isi ±36 kue. Pilih maksimal 4 macam kue.',
-                'status_ketersediaan' => 'TERSEDIA',
-                'created_at'          => $now,
-                'updated_at'          => $now,
-            ],
-            [
                 'nama_kue'            => 'Snackbox Isi 2 Kue',
                 'kategori'            => 'Snackbox',
                 'harga'               => 12000,
@@ -100,15 +90,40 @@ class CatalogService
      */
     public static function ensureDefaultCatalog(BaseConnection $db): void
     {
+        $now = date('Y-m-d H:i:s');
+
+        // Hapus / nonaktifkan katalog Cake Tray agar hanya tersisa Nampan & Snackbox
+        $cakeTrayRows = $db->table('produk')
+            ->groupStart()
+                ->where('kategori', 'Cake Tray')
+                ->orLike('nama_kue', 'Cake Tray')
+            ->groupEnd()
+            ->get()
+            ->getResultArray();
+
+        foreach ($cakeTrayRows as $row) {
+            $idProduk = (int) $row['id_produk'];
+            $dipakaiPesanan   = $db->table('detail_pesanan')->where('id_produk', $idProduk)->countAllResults();
+            $dipakaiKeranjang = $db->table('detail_keranjang')->where('id_produk', $idProduk)->countAllResults();
+            $dipakaiResep     = $db->table('resep')->where('id_produk', $idProduk)->countAllResults();
+            if ($dipakaiPesanan === 0 && $dipakaiKeranjang === 0 && $dipakaiResep === 0) {
+                $db->table('produk')->where('id_produk', $idProduk)->delete();
+            } else {
+                $db->table('produk')->where('id_produk', $idProduk)->update([
+                    'status_ketersediaan' => 'TIDAK_TERSEDIA',
+                    'updated_at'          => $now,
+                ]);
+            }
+        }
+
         $adaPaketBaru = $db->table('produk')
-            ->whereIn('kategori', ['Nampan', 'Cake Tray', 'Snackbox'])
+            ->whereIn('kategori', ['Nampan', 'Snackbox'])
             ->countAllResults();
 
         if ($adaPaketBaru > 0) {
             return;
         }
 
-        $now = date('Y-m-d H:i:s');
         // Nonaktifkan placeholder dummy lama agar katalog customer langsung rapi
         $db->table('produk')
             ->whereIn('nama_kue', ['Brownies Coklat', 'Bolu Pandan', 'Cheesecake Mini'])

@@ -21,6 +21,7 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
   final DummyDataStore _store = DummyDataStore.instance;
   final Map<String, TextEditingController> _physicalControllers = {};
   final Map<String, TextEditingController> _noteControllers = {};
+  final TextEditingController _searchDropdownController = TextEditingController();
   String _selectedIngredientId = 'ALL';
 
   @override
@@ -33,6 +34,7 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
   void _initControllers() {
     for (final ing in _store.ingredients) {
       final id = ing['id'] as String;
+      if (_physicalControllers.containsKey(id)) continue;
       final stock = (ing['stock'] as num).toDouble();
       _physicalControllers[id] = TextEditingController(
         text: stock == stock.roundToDouble()
@@ -57,6 +59,7 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
   @override
   void dispose() {
     _store.removeListener(_onStoreChanged);
+    _searchDropdownController.dispose();
     for (final c in _physicalControllers.values) {
       c.dispose();
     }
@@ -67,13 +70,25 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
   }
 
   void _onStoreChanged() {
+    _initControllers();
     if (mounted) setState(() {});
+  }
+
+  List<Map<String, dynamic>> get _displayedIngredients {
+    if (_selectedIngredientId == 'ALL' ||
+        !_store.ingredients.any((i) => i['id'] == _selectedIngredientId)) {
+      return _store.ingredients;
+    }
+    return _store.ingredients
+        .where((i) => i['id'] == _selectedIngredientId)
+        .toList();
   }
 
   Future<void> _submitOpname() async {
     final List<Map<String, dynamic>> itemsPayload = [];
+    final targetIngredients = _displayedIngredients;
 
-    for (final ing in _store.ingredients) {
+    for (final ing in targetIngredients) {
       final id = ing['id'] as String;
       final systemStock = (ing['stock'] as num).toDouble();
       final val = double.tryParse(_physicalControllers[id]?.text.trim() ?? '');
@@ -153,43 +168,105 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
             ),
             const SizedBox(height: 16),
             if (_store.ingredients.isNotEmpty) ...[
-              DropdownButtonFormField<String>(
-                initialValue: _selectedIngredientId == 'ALL' ||
-                        _store.ingredients
-                            .any((i) => i['id'] == _selectedIngredientId)
-                    ? _selectedIngredientId
-                    : 'ALL',
-                decoration: const InputDecoration(
-                  labelText: 'Pilih Bahan Baku untuk Stock Opname',
-                  prefixIcon:
-                      Icon(Icons.filter_list, color: AppColors.primary),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'ALL',
-                    child: Text(
-                        'Semua Bahan Baku (${_store.ingredients.length} item)'),
-                  ),
-                  ..._store.ingredients.map((ing) => DropdownMenuItem(
-                        value: ing['id'] as String,
-                        child: Text(
-                            '${ing['name']} (Sistem: ${_store.formatQuantity((ing['stock'] as num).toDouble(), ing['unit'] as String)})'),
-                      )),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() => _selectedIngredientId = val);
-                  }
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final entries = <DropdownMenuEntry<String>>[
+                    DropdownMenuEntry<String>(
+                      value: 'ALL',
+                      label:
+                          'Semua Bahan Baku (${_store.ingredients.length} item)',
+                    ),
+                    ..._store.ingredients.map((ing) => DropdownMenuEntry<String>(
+                          value: ing['id'] as String,
+                          label:
+                              '${ing['name']} (Sistem: ${_store.formatQuantity((ing['stock'] as num).toDouble(), ing['unit'] as String)})',
+                        )),
+                  ];
+
+                  final currentSelection = _selectedIngredientId == 'ALL' ||
+                          _store.ingredients
+                              .any((i) => i['id'] == _selectedIngredientId)
+                      ? _selectedIngredientId
+                      : 'ALL';
+
+                  return DropdownMenu<String>(
+                    width: constraints.maxWidth,
+                    menuHeight: 300,
+                    controller: _searchDropdownController,
+                    initialSelection:
+                        currentSelection == 'ALL' ? null : currentSelection,
+                    enableFilter: true,
+                    enableSearch: true,
+                    requestFocusOnTap: true,
+                    leadingIcon:
+                        const Icon(Icons.search, color: AppColors.primary),
+                    label: const Text('Cari & Pilih Bahan Baku'),
+                    hintText:
+                        'Semua Bahan Baku (${_store.ingredients.length} item) • Ketik nama...',
+                    inputDecorationTheme: InputDecorationTheme(
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(color: AppColors.border),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(color: AppColors.border),
+                      ),
+                    ),
+                    filterCallback: (menuEntries, filter) {
+                      final q = filter.trim().toLowerCase();
+                      if (q.isEmpty ||
+                          menuEntries.any((e) =>
+                              e.value == currentSelection &&
+                              e.label.toLowerCase() == q)) {
+                        return menuEntries;
+                      }
+                      return menuEntries
+                          .where((e) => e.label.toLowerCase().contains(q))
+                          .toList();
+                    },
+                    dropdownMenuEntries: entries,
+                    onSelected: (val) {
+                      setState(() {
+                        _selectedIngredientId = val ?? 'ALL';
+                      });
+                      if (val == 'ALL' || val == null) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) {
+                            _searchDropdownController.clear();
+                          }
+                        });
+                      }
+                    },
+                  );
                 },
               ),
+              if (_selectedIngredientId != 'ALL' ||
+                  _searchDropdownController.text.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _selectedIngredientId = 'ALL';
+                        _searchDropdownController.clear();
+                      });
+                    },
+                    icon: const Icon(Icons.clear, size: 15),
+                    label: const Text('Tampilkan Semua Bahan',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
             ],
             Builder(builder: (context) {
-              final displayedIngredients = _selectedIngredientId == 'ALL'
-                  ? _store.ingredients
-                  : _store.ingredients
-                      .where((i) => i['id'] == _selectedIngredientId)
-                      .toList();
+              final displayedIngredients = _displayedIngredients;
               return ListView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -328,99 +405,7 @@ class _StockOpnameScreenState extends State<StockOpnameScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 24),
-            const Text(
-              'Riwayat Penyesuaian Stock Opname',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Builder(
-              builder: (context) {
-                final opnameList = _store.stockHistory
-                    .where((h) => h['jenis_mutasi'] == 'Penyesuaian')
-                    .toList();
-                if (opnameList.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text('Belum ada riwayat stock opname.',
-                        style: TextStyle(color: Colors.grey, fontSize: 12)),
-                  );
-                }
-                return ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: opnameList.length,
-                  itemBuilder: (context, index) {
-                    final op = opnameList[index];
-                    final sys =
-                        double.tryParse(op['stok_sebelum'].toString()) ?? 0.0;
-                    final phy =
-                        double.tryParse((op['stok_nyata'] ?? op['stok_sesudah']).toString()) ?? 0.0;
-                    final diff =
-                        double.tryParse((op['selisih'] ?? (phy - sys)).toString()) ?? 0.0;
-                    final unit = (op['satuan'] ?? 'kg').toString();
-                    final isSurplus = diff >= 0;
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  (op['nama_bahan'] ?? '-').toString(),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold, fontSize: 13),
-                                ),
-                                Text(
-                                  'Sistem: ${_store.formatQuantity(sys, unit)} → Fisik: ${_store.formatQuantity(phy, unit)}',
-                                  style: const TextStyle(
-                                      fontSize: 11, color: AppColors.textBrown),
-                                ),
-                                Text(
-                                  '${op['keterangan'] ?? '-'} • ${op['dicatat_oleh_nama'] ?? '-'} (${op['waktu_mutasi'] ?? ''})',
-                                  style: const TextStyle(
-                                      fontSize: 10, color: Colors.grey),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isSurplus
-                                  ? AppColors.softGreen
-                                  : AppColors.softRed,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              '${isSurplus ? '+' : '-'}${_store.formatQuantity(diff.abs(), unit)}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: isSurplus ? Colors.green : Colors.red,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
+            const SizedBox(height: 16),
           ],
         ),
       ),

@@ -18,6 +18,31 @@ class StokBahanController extends BaseApiController
         return $user['role'] === 'ANAK_OWNER' && (int) ($user['izin_kelola_stok'] ?? 0) === 1;
     }
 
+    private function ensureOpnameResetColumn($db): void
+    {
+        if (! $db->fieldExists('is_opname_reset', 'riwayat_stok')) {
+            $db->query('ALTER TABLE `riwayat_stok` ADD COLUMN `is_opname_reset` TINYINT(1) NOT NULL DEFAULT 0 AFTER `waktu_mutasi`');
+        }
+    }
+
+    /**
+     * Reset otomatis riwayat penyesuaian stock opname dari minggu-minggu sebelumnya
+     * (setiap ganti minggu / Senin 00:00 WIB) tanpa menghapus riwayat permanen di DB.
+     */
+    private function autoResetOpnameMingguan($db): void
+    {
+        date_default_timezone_set('Asia/Jakarta');
+        $this->ensureOpnameResetColumn($db);
+        $awalMingguIni = date('Y-m-d 00:00:00', strtotime('monday this week'));
+
+        $db->table('riwayat_stok')
+            ->where('jenis_mutasi', 'Penyesuaian')
+            ->where('stok_nyata IS NOT NULL', null, false)
+            ->where('is_opname_reset', 0)
+            ->where('waktu_mutasi <', $awalMingguIni)
+            ->update(['is_opname_reset' => 1]);
+    }
+
     /** GET /api/stok-bahan */
     public function index()
     {
@@ -41,22 +66,47 @@ class StokBahanController extends BaseApiController
         }
 
         $db = db_connect();
-        $data = $db->table('riwayat_stok rs')
+        $this->autoResetOpnameMingguan($db);
+
+        $tanggal = $this->request->getGet('tanggal');
+        $bulan   = $this->request->getGet('bulan');
+
+        $rsBuilder = $db->table('riwayat_stok rs')
             ->select('rs.*, sb.nama_bahan, sb.satuan, u.nama AS dicatat_oleh_nama')
             ->join('stok_bahan sb', 'sb.id_bahan = rs.id_bahan')
             ->join('pengguna u', 'u.id_pengguna = rs.dicatat_oleh')
             ->orderBy('rs.waktu_mutasi', 'DESC')
-            ->orderBy('rs.id_riwayat_stok', 'DESC')
-            ->get()
-            ->getResultArray();
+            ->orderBy('rs.id_riwayat_stok', 'DESC');
+
+        if (! empty($tanggal) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            $rsBuilder->where('rs.waktu_mutasi >=', "{$tanggal} 00:00:00")
+                ->where('rs.waktu_mutasi <=', "{$tanggal} 23:59:59");
+        } elseif (! empty($bulan) && preg_match('/^\d{4}-\d{2}$/', $bulan)) {
+            $awalBulan  = "{$bulan}-01";
+            $akhirBulan = date('Y-m-t', strtotime($awalBulan));
+            $rsBuilder->where('rs.waktu_mutasi >=', "{$awalBulan} 00:00:00")
+                ->where('rs.waktu_mutasi <=', "{$akhirBulan} 23:59:59");
+        }
+
+        $data = $rsBuilder->get()->getResultArray();
 
         if ($db->tableExists('log_gagal_produksi')) {
-            $gagal = $db->table('log_gagal_produksi lg')
-                ->select("lg.id_log AS id_riwayat_stok, NULL AS id_bahan, lg.id_produksi, lg.id_produk, lg.nama_kue AS nama_bahan, lg.jumlah_gagal AS jumlah_perubahan, lg.satuan, 'Gagal Produksi' AS jenis_mutasi, lg.keterangan, u.nama AS dicatat_oleh_nama, lg.waktu_catat AS waktu_mutasi")
+            $gagalBuilder = $db->table('log_gagal_produksi lg')
+                ->select("lg.id_log AS id_riwayat_stok, NULL AS id_bahan, lg.id_produksi, lg.id_produk, lg.nama_kue AS nama_bahan, lg.jumlah_gagal AS jumlah_perubahan, lg.satuan, 'Gagal Produksi' AS jenis_mutasi, lg.keterangan, u.nama AS dicatat_oleh_nama, lg.waktu_catat AS waktu_mutasi, 0 AS is_opname_reset")
                 ->join('pengguna u', 'u.id_pengguna = lg.dicatat_oleh', 'left')
-                ->orderBy('lg.waktu_catat', 'DESC')
-                ->get()
-                ->getResultArray();
+                ->orderBy('lg.waktu_catat', 'DESC');
+
+            if (! empty($tanggal) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+                $gagalBuilder->where('lg.waktu_catat >=', "{$tanggal} 00:00:00")
+                    ->where('lg.waktu_catat <=', "{$tanggal} 23:59:59");
+            } elseif (! empty($bulan) && preg_match('/^\d{4}-\d{2}$/', $bulan)) {
+                $awalBulan  = "{$bulan}-01";
+                $akhirBulan = date('Y-m-t', strtotime($awalBulan));
+                $gagalBuilder->where('lg.waktu_catat >=', "{$awalBulan} 00:00:00")
+                    ->where('lg.waktu_catat <=', "{$akhirBulan} 23:59:59");
+            }
+
+            $gagal = $gagalBuilder->get()->getResultArray();
             $data = array_merge($data, $gagal);
             usort($data, static fn ($a, $b) => strcmp((string) ($b['waktu_mutasi'] ?? ''), (string) ($a['waktu_mutasi'] ?? '')));
         }
@@ -318,6 +368,8 @@ class StokBahanController extends BaseApiController
         }
 
         $db     = db_connect();
+        $this->autoResetOpnameMingguan($db);
+        date_default_timezone_set('Asia/Jakarta');
         $hasil  = [];
         $now    = date('Y-m-d H:i:s');
         $userId = $this->pengguna()['id_pengguna'];
@@ -377,5 +429,27 @@ class StokBahanController extends BaseApiController
         }
 
         return $this->ok($hasil, 'Stock opname berhasil disimpan', 201);
+    }
+
+    /**
+     * POST /api/stok-bahan/opname/reset-mingguan (Khusus OWNER)
+     * Mereset tampilan riwayat penyesuaian stock opname minggu berjalan.
+     */
+    public function resetMingguanOpname()
+    {
+        if (! $this->bolehKelola()) {
+            return $this->gagal('Hanya Owner yang dapat mereset riwayat stock opname.', 403);
+        }
+
+        $db = db_connect();
+        $this->ensureOpnameResetColumn($db);
+
+        $db->table('riwayat_stok')
+            ->where('jenis_mutasi', 'Penyesuaian')
+            ->where('stok_nyata IS NOT NULL', null, false)
+            ->where('is_opname_reset', 0)
+            ->update(['is_opname_reset' => 1]);
+
+        return $this->ok(null, 'Riwayat penyesuaian stock opname minggu ini berhasil direset.');
     }
 }

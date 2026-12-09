@@ -44,12 +44,17 @@ class PengeluaranController extends BaseApiController
             ->where('pb.status_pembayaran', 'LUNAS')
             ->orderBy('pb.tanggal_pembayaran', 'DESC');
 
-        if (! empty($tanggal)) {
-            $pgBuilder->where('pg.tanggal_pengeluaran', $tanggal);
-            $pbBuilder->where('DATE(pb.tanggal_pembayaran)', $tanggal);
-        } elseif (! empty($bulan)) {
-            $pgBuilder->like('pg.tanggal_pengeluaran', $bulan, 'after');
-            $pbBuilder->like('pb.tanggal_pembayaran', $bulan, 'after');
+        if (! empty($tanggal) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            $pgBuilder->where('DATE(pg.tanggal_pengeluaran)', $tanggal);
+            $pbBuilder->where('pb.tanggal_pembayaran >=', "{$tanggal} 00:00:00")
+                ->where('pb.tanggal_pembayaran <=', "{$tanggal} 23:59:59");
+        } elseif (! empty($bulan) && preg_match('/^\d{4}-\d{2}$/', $bulan)) {
+            $awalBulan  = "{$bulan}-01";
+            $akhirBulan = date('Y-m-t', strtotime($awalBulan));
+            $pgBuilder->where('pg.tanggal_pengeluaran >=', $awalBulan)
+                ->where('pg.tanggal_pengeluaran <=', $akhirBulan);
+            $pbBuilder->where('pb.tanggal_pembayaran >=', "{$awalBulan} 00:00:00")
+                ->where('pb.tanggal_pembayaran <=', "{$akhirBulan} 23:59:59");
         }
 
         $listPengeluaran  = $pgBuilder->get()->getResultArray();

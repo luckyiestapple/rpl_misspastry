@@ -77,17 +77,6 @@ class DummyDataStore extends ChangeNotifier {
       };
     }
 
-    if (cat == 'cake tray' || name.contains('cake tray')) {
-      return {
-        'isCustomizable': true,
-        'packageType': 'Cake Tray',
-        'minKinds': 1,
-        'maxKinds': 4,
-        'totalPieces': 36,
-        'isExactKinds': false,
-      };
-    }
-
     if (cat == 'snackbox' || name.contains('snackbox') || name.contains('snack box')) {
       int exactCount = 4;
       if (name.contains('2')) {
@@ -159,15 +148,24 @@ class DummyDataStore extends ChangeNotifier {
     if (name.contains('nampan') || cat == 'nampan') {
       return 'assets/images/nampan_sedang.jpg';
     }
-    if (name.contains('cake tray') || cat == 'cake tray') {
-      return 'assets/images/cake_tray_1.jpg';
-    }
     if (name.contains('snackbox') || cat == 'snackbox') {
       if (name.contains('2')) return 'assets/images/snackbox_2_3.jpg';
       if (name.contains('3')) return 'assets/images/snackbox_samosa.jpg';
       return 'assets/images/snackbox_4.jpg';
     }
-    return 'assets/images/cake_tray_2.jpg';
+    return 'assets/images/nampan_sedang.jpg';
+  }
+
+  static String resolvePaymentProofUrl(String proofPath) {
+    final clean = proofPath.trim();
+    if (clean.isEmpty) return '';
+    if (clean.startsWith('http://') ||
+        clean.startsWith('https://') ||
+        clean.startsWith('data:image/')) {
+      return clean;
+    }
+    final fileName = clean.split('/').last;
+    return '${ApiService.baseUrl}/pesanan/bukti-pembayaran/$fileName';
   }
 
   static String resolveProductNetworkUrl(Map<String, dynamic> product) {
@@ -251,10 +249,14 @@ class DummyDataStore extends ChangeNotifier {
   final List<Map<String, dynamic>> productions = [];
   final List<Map<String, dynamic>> complaints = [];
   final List<Map<String, dynamic>> stockHistory = [];
+  final List<Map<String, dynamic>> reportStockHistory = [];
   final List<Map<String, dynamic>> expenses = [];
   final List<Map<String, dynamic>> anakOwnerList = [];
   Timer? _autoRefreshTimer;
   bool _isRefreshing = false;
+  String reportFilterType = 'ALL'; // 'ALL', 'TODAY', 'MONTH'
+  String? _reportTanggal;
+  String? _reportBulan;
 
   Map<String, dynamic> financeSummary = {
     'total_pemasukan': 0.0,
@@ -371,7 +373,17 @@ class DummyDataStore extends ChangeNotifier {
       ];
       products
         ..clear()
-        ..addAll(list.asMap().entries.map((entry) {
+        ..addAll(list
+            .where((item) {
+              final m = item as Map<String, dynamic>;
+              final cat = (m['kategori'] ?? '').toString().toLowerCase();
+              final name = (m['nama_kue'] ?? '').toString().toLowerCase();
+              return cat != 'cake tray' && !name.contains('cake tray');
+            })
+            .toList()
+            .asMap()
+            .entries
+            .map((entry) {
           final idx = entry.key;
           final item = entry.value as Map<String, dynamic>;
           return {
@@ -416,6 +428,11 @@ class DummyDataStore extends ChangeNotifier {
       stockHistory
         ..clear()
         ..addAll((res['data'] as List).map((e) => Map<String, dynamic>.from(e as Map)));
+      if (_reportTanggal == null && _reportBulan == null) {
+        reportStockHistory
+          ..clear()
+          ..addAll(stockHistory);
+      }
     }
   }
 
@@ -505,6 +522,7 @@ class DummyDataStore extends ChangeNotifier {
             'paymentStatus': m['status_pembayaran'] ?? 'BELUM_LUNAS',
             'paymentMethod': m['metode_pembayaran'] ?? 'QRIS',
             'paymentProof': m['bukti_pembayaran'] ?? '',
+            'paymentDate': m['tanggal_pembayaran'] ?? '',
             'deliveryMethod': m['nama_kurir'] != null ? 'Kurir' : 'Ambil / Kurir',
             'namaKurir': m['nama_kurir'],
             'tanggalDiterima': m['tanggal_diterima'],
@@ -550,35 +568,77 @@ class DummyDataStore extends ChangeNotifier {
     }
   }
 
-  Future<void> fetchFinanceReport({String? tanggal, String? bulan}) async {
-    var endpoint = '/pengeluaran';
-    if (tanggal != null && tanggal.isNotEmpty) {
-      endpoint = '/pengeluaran?tanggal=$tanggal';
-    } else if (bulan != null && bulan.isNotEmpty) {
-      endpoint = '/pengeluaran?bulan=$bulan';
+  Future<Map<String, dynamic>> fetchFinanceReport({
+    String? tanggal,
+    String? bulan,
+  }) async {
+    _reportTanggal = (tanggal != null && tanggal.isNotEmpty) ? tanggal : null;
+    _reportBulan = (_reportTanggal == null && bulan != null && bulan.isNotEmpty)
+        ? bulan
+        : null;
+    if (_reportTanggal != null) {
+      reportFilterType = 'TODAY';
+    } else if (_reportBulan != null) {
+      reportFilterType = 'MONTH';
+    } else {
+      reportFilterType = 'ALL';
     }
-    final res = await ApiService.get(endpoint);
-    if (res is Map && res['status'] == true && res['data'] is Map) {
-      final data = res['data'] as Map;
-      if (data['ringkasan'] is Map) {
-        final r = data['ringkasan'] as Map;
-        financeSummary = {
-          'total_pemasukan':
-              double.tryParse(r['total_pemasukan'].toString()) ?? 0.0,
-          'total_pengeluaran':
-              double.tryParse(r['total_pengeluaran'].toString()) ?? 0.0,
-          'estimasi_keuntungan':
-              double.tryParse(r['estimasi_keuntungan'].toString()) ?? 0.0,
-        };
-      }
-      if (data['items'] is List) {
-        expenses
+
+    var query = '';
+    if (_reportTanggal != null) {
+      query = '?tanggal=$_reportTanggal';
+    } else if (_reportBulan != null) {
+      query = '?bulan=$_reportBulan';
+    }
+
+    try {
+      final res = await ApiService.get('/pengeluaran$query');
+      final resRiwayat = await ApiService.get('/stok-bahan/riwayat$query');
+
+      if (resRiwayat is Map &&
+          resRiwayat['status'] == true &&
+          resRiwayat['data'] is List) {
+        reportStockHistory
           ..clear()
-          ..addAll((data['items'] as List)
+          ..addAll((resRiwayat['data'] as List)
               .map((e) => Map<String, dynamic>.from(e as Map)));
       }
+
+      if (res is Map && res['status'] == true && res['data'] is Map) {
+        final data = res['data'] as Map;
+        if (data['ringkasan'] is Map) {
+          final r = data['ringkasan'] as Map;
+          financeSummary = {
+            'total_pemasukan':
+                double.tryParse(r['total_pemasukan'].toString()) ?? 0.0,
+            'total_pengeluaran':
+                double.tryParse(r['total_pengeluaran'].toString()) ?? 0.0,
+            'estimasi_keuntungan':
+                double.tryParse(r['estimasi_keuntungan'].toString()) ?? 0.0,
+          };
+        }
+        if (data['items'] is List) {
+          expenses
+            ..clear()
+            ..addAll((data['items'] as List)
+                .map((e) => Map<String, dynamic>.from(e as Map)));
+        }
+        notifyListeners();
+        return {'success': true};
+      }
       notifyListeners();
+      return {
+        'success': false,
+        'message': (res is Map ? res['message']?.toString() : null) ??
+            'Gagal memuat laporan keuangan',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error memuat laporan: $e'};
     }
+  }
+
+  Future<Map<String, dynamic>> refreshActiveFinanceReport() {
+    return fetchFinanceReport(tanggal: _reportTanggal, bulan: _reportBulan);
   }
 
   Future<void> fetchAnakOwnerList() async {
@@ -753,7 +813,7 @@ class DummyDataStore extends ChangeNotifier {
       });
       if (res is Map && res['status'] == true) {
         await fetchOrders();
-        if (canViewFinance) await fetchFinanceReport();
+        if (canViewFinance) await refreshActiveFinanceReport();
         notifyListeners();
         return {'success': true, 'message': res['message'] ?? 'Pesanan dicatat'};
       }
@@ -774,7 +834,7 @@ class DummyDataStore extends ChangeNotifier {
     final res = await ApiService.put('/pesanan/$rawId/konfirmasi-lunas', {});
     if (res is Map && res['status'] == true) {
       await fetchOrders();
-      if (canViewFinance) await fetchFinanceReport();
+      if (canViewFinance) await refreshActiveFinanceReport();
       notifyListeners();
       return {'success': true, 'message': res['message'] ?? 'Pembayaran lunas'};
     }
@@ -802,7 +862,7 @@ class DummyDataStore extends ChangeNotifier {
     final res = await ApiService.post('/pesanan/$rawId/bayar', payload);
     if (res is Map && res['status'] == true) {
       await fetchOrders();
-      if (canViewFinance) await fetchFinanceReport();
+      if (canViewFinance) await refreshActiveFinanceReport();
       notifyListeners();
       return {
         'success': true,
@@ -1180,7 +1240,7 @@ class DummyDataStore extends ChangeNotifier {
     if (res is Map && res['status'] == true) {
       await fetchIngredients();
       await fetchStockHistory();
-      if (canViewFinance) await fetchFinanceReport();
+      if (canViewFinance) await refreshActiveFinanceReport();
       notifyListeners();
       return {
         'success': true,
@@ -1266,6 +1326,7 @@ class DummyDataStore extends ChangeNotifier {
     if (res is Map && res['status'] == true) {
       await fetchIngredients();
       await fetchStockHistory();
+      if (canViewFinance) await refreshActiveFinanceReport();
       notifyListeners();
       return {
         'success': true,
@@ -1277,6 +1338,30 @@ class DummyDataStore extends ChangeNotifier {
       'success': false,
       'message': (res is Map ? res['message'] : null) ?? 'Gagal menyimpan stock opname'
     };
+  }
+
+  Future<Map<String, dynamic>> resetWeeklyOpnameHistory() async {
+    try {
+      final res =
+          await ApiService.post('/stok-bahan/opname/reset-mingguan', {});
+      if (res is Map && res['status'] == true) {
+        await fetchStockHistory();
+        if (canViewFinance) await refreshActiveFinanceReport();
+        notifyListeners();
+        return {
+          'success': true,
+          'message': res['message'] ??
+              'Riwayat stock opname minggu ini berhasil direset',
+        };
+      }
+      return {
+        'success': false,
+        'message': (res is Map ? res['message'] : null) ??
+            'Gagal mereset riwayat stock opname',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
   }
 
   void saveRecipe({
@@ -1405,7 +1490,7 @@ class DummyDataStore extends ChangeNotifier {
       'nominal': nominal,
     });
     if (res is Map && res['status'] == true) {
-      await fetchFinanceReport();
+      await refreshActiveFinanceReport();
       return {'success': true, 'message': res['message'] ?? 'Pengeluaran dicatat'};
     }
     return {
@@ -1494,5 +1579,47 @@ class DummyDataStore extends ChangeNotifier {
 
   int get openComplaintsCount {
     return complaints.where((c) => c['status'] != 'Selesai').length;
+  }
+
+  List<Map<String, dynamic>> get paymentProofOrders {
+    return orders
+        .where((o) => (o['paymentProof'] ?? '').toString().trim().isNotEmpty)
+        .toList();
+  }
+
+  List<Map<String, dynamic>> get pendingPaymentProofOrders {
+    return orders
+        .where((o) =>
+            (o['paymentProof'] ?? '').toString().trim().isNotEmpty &&
+            o['paymentStatus'] == 'BELUM_LUNAS')
+        .toList();
+  }
+
+  int get ownerNotificationCount {
+    return openComplaintsCount + pendingPaymentProofOrders.length;
+  }
+
+  List<Map<String, dynamic>> get activeReportStockHistory {
+    if (reportFilterType != 'ALL' || reportStockHistory.isNotEmpty) {
+      return reportStockHistory;
+    }
+    return stockHistory;
+  }
+
+  List<Map<String, dynamic>> get nonOpnameReportStockHistory {
+    return activeReportStockHistory.where((h) {
+      final isPenyesuaian = h['jenis_mutasi'] == 'Penyesuaian';
+      final isOpname = h['stok_nyata'] != null || h['selisih'] != null;
+      return !(isPenyesuaian && isOpname);
+    }).toList();
+  }
+
+  List<Map<String, dynamic>> get weeklyOpnameHistory {
+    return activeReportStockHistory.where((h) {
+      final isPenyesuaian = h['jenis_mutasi'] == 'Penyesuaian';
+      final isOpname = h['stok_nyata'] != null || h['selisih'] != null;
+      final notReset = h['is_opname_reset']?.toString() != '1';
+      return isPenyesuaian && isOpname && notReset;
+    }).toList();
   }
 }

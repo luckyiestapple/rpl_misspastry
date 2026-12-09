@@ -60,6 +60,26 @@ class PesananController extends BaseApiController
         }
     }
 
+    /** GET /api/pesanan/bukti-pembayaran/{namaFile} — menyajikan screenshot bukti pembayaran dengan header CORS */
+    public function buktiPembayaran($namaFile = null)
+    {
+        $aman = basename((string) $namaFile);
+        if ($aman === '' || ! preg_match('/^[a-zA-Z0-9._-]+$/', $aman)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $path = FCPATH . 'uploads' . DIRECTORY_SEPARATOR . 'bukti_pembayaran' . DIRECTORY_SEPARATOR . $aman;
+        if (! is_file($path)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $mime = mime_content_type($path) ?: 'image/png';
+        return $this->response
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Cache-Control', 'public, max-age=86400')
+            ->setBody((string) file_get_contents($path));
+    }
+
     /**
      * GET /api/pesanan
      * Customer melihat pesanannya sendiri; Owner & Anak Owner melihat semua pesanan (termasuk pesanan manual).
@@ -72,7 +92,7 @@ class PesananController extends BaseApiController
         $this->ensureBuktiPembayaranColumn($db);
 
         $builder = $db->table('pesanan p')
-            ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak, pb.status_pembayaran, pb.metode_pembayaran, pb.bukti_pembayaran")
+            ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak, pb.status_pembayaran, pb.metode_pembayaran, pb.bukti_pembayaran, pb.tanggal_pembayaran")
             ->join('customer c', 'c.id_customer = p.id_customer', 'left')
             ->join('pengguna u', 'u.id_pengguna = c.id_pengguna', 'left')
             ->join('pembayaran pb', 'pb.id_pesanan = p.id_pesanan', 'left')
@@ -121,6 +141,7 @@ class PesananController extends BaseApiController
         $user = $this->pengguna();
         $db   = db_connect();
         ProduksiService::ensureKodeAntrianColumn($db);
+        $this->ensureBuktiPembayaranColumn($db);
 
         $pesanan = $db->table('pesanan p')
             ->select("p.*, COALESCE(u.nama, p.nama_pelanggan_manual, 'Pelanggan') AS nama_customer, COALESCE(c.no_telepon, p.no_telepon_manual, '-') AS no_telepon, c.alamat_kontak")
@@ -744,7 +765,17 @@ class PesananController extends BaseApiController
             }
         }
 
-        $db->table('pembayaran')->where('id_pesanan', $id)->update($updateData);
+        $existingPay = $db->table('pembayaran')->where('id_pesanan', $id)->get()->getRowArray();
+        if ($existingPay) {
+            $db->table('pembayaran')->where('id_pesanan', $id)->update($updateData);
+        } else {
+            $db->table('pembayaran')->insert($updateData + [
+                'id_pesanan'         => $id,
+                'tanggal_pembayaran' => null,
+                'nominal'            => $pesanan['total_transaksi'],
+                'status_pembayaran'  => 'BELUM_LUNAS',
+            ]);
+        }
 
         return $this->ok([
             'metode_pembayaran' => $data['metode_pembayaran'],
