@@ -45,12 +45,12 @@ class PesananController extends BaseApiController
 
     private function isiKodeAntrianJikaPerlu($db, array &$order): void
     {
-        $statusSiap = ['PESANAN_SIAP', 'KURIR_DIPESAN', 'DALAM_PENGIRIMAN', 'SELESAI'];
-        if (empty($order['kode_antrian']) && in_array($order['status_pesanan'] ?? '', $statusSiap, true)) {
+        if (empty($order['kode_antrian']) && ! empty($order['id_pesanan'])) {
             $kode = ProduksiService::formatKodeAntrian((int) $order['id_pesanan']);
             $db->table('pesanan')->where('id_pesanan', $order['id_pesanan'])->update(['kode_antrian' => $kode]);
             $order['kode_antrian'] = $kode;
         }
+        $order['nama_driver'] = $order['nama_kurir'] ?? null;
     }
 
     private function ensureBuktiPembayaranColumn($db): void
@@ -217,6 +217,7 @@ class PesananController extends BaseApiController
         }
 
         $db = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
         CatalogService::ensureCatatanItemColumns($db);
         $keranjang = $db->table('keranjang')
             ->where('id_customer', $customer['id_customer'])
@@ -269,7 +270,9 @@ class PesananController extends BaseApiController
             'total_transaksi'   => $totalTransaksi,
             'status_pesanan'    => 'PESANAN_DITERIMA',
         ]);
-        $idPesanan = (int) $db->insertID();
+        $idPesanan   = (int) $db->insertID();
+        $kodeAntrian = ProduksiService::formatKodeAntrian($idPesanan);
+        $db->table('pesanan')->where('id_pesanan', $idPesanan)->update(['kode_antrian' => $kodeAntrian]);
 
         foreach ($items as $item) {
             $hargaSatuan = (float) $item['harga'];
@@ -307,7 +310,11 @@ class PesananController extends BaseApiController
             return $this->gagal('Gagal memproses pesanan.', 500);
         }
 
-        return $this->ok(['id_pesanan' => $idPesanan, 'total_transaksi' => $totalTransaksi], 'Pesanan berhasil dibuat', 201);
+        return $this->ok([
+            'id_pesanan'      => $idPesanan,
+            'kode_antrian'    => $kodeAntrian,
+            'total_transaksi' => $totalTransaksi,
+        ], 'Pesanan berhasil dibuat', 201);
     }
 
     /**
@@ -339,6 +346,7 @@ class PesananController extends BaseApiController
         }
 
         $db             = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
         $totalTransaksi = 0;
         $detailRows     = [];
 
@@ -383,7 +391,9 @@ class PesananController extends BaseApiController
             'total_transaksi'       => $totalTransaksi,
             'status_pesanan'        => $statusAwal,
         ]);
-        $idPesanan = (int) $db->insertID();
+        $idPesanan   = (int) $db->insertID();
+        $kodeAntrian = ProduksiService::formatKodeAntrian($idPesanan);
+        $db->table('pesanan')->where('id_pesanan', $idPesanan)->update(['kode_antrian' => $kodeAntrian]);
 
         foreach ($detailRows as $row) {
             $row['id_pesanan'] = $idPesanan;
@@ -411,7 +421,11 @@ class PesananController extends BaseApiController
             return $this->gagal('Gagal menyimpan pesanan.', 500);
         }
 
-        return $this->ok(['id_pesanan' => $idPesanan, 'total_transaksi' => $totalTransaksi], 'Pesanan berhasil dicatat', 201);
+        return $this->ok([
+            'id_pesanan'      => $idPesanan,
+            'kode_antrian'    => $kodeAntrian,
+            'total_transaksi' => $totalTransaksi,
+        ], 'Pesanan berhasil dicatat', 201);
     }
 
     /**
@@ -564,8 +578,58 @@ class PesananController extends BaseApiController
     }
 
     /**
+     * PUT /api/pesanan/{id}/info-driver (Customer, Owner, Anak Owner)
+     * Menyimpan / memperbarui nama driver atau kurir yang akan mengambil pesanan.
+     */
+    public function simpanInfoDriver($id = null)
+    {
+        $user = $this->pengguna();
+        $db   = db_connect();
+        ProduksiService::ensureKodeAntrianColumn($db);
+
+        $pesanan = $db->table('pesanan')->where('id_pesanan', $id)->get()->getRowArray();
+        if (! $pesanan) {
+            return $this->gagal('Pesanan tidak ditemukan.', 404);
+        }
+
+        if ($user['role'] === 'CUSTOMER') {
+            $customer = $this->ambilCustomer();
+            if (! $customer || (int) $pesanan['id_customer'] !== (int) $customer['id_customer']) {
+                return $this->gagal('Anda tidak memiliki akses ke pesanan ini.', 403);
+            }
+        }
+
+        if (in_array($pesanan['status_pesanan'], ['DALAM_PENGIRIMAN', 'SELESAI'], true)) {
+            return $this->gagal('Pesanan sudah diserahkan ke driver atau selesai.', 422);
+        }
+
+        $data       = $this->input();
+        $namaDriver = trim((string) ($data['nama_driver'] ?? $data['nama_kurir'] ?? ''));
+        if (mb_strlen($namaDriver) < 2 || mb_strlen($namaDriver) > 100) {
+            return $this->gagal('Nama driver / kurir wajib diisi (2-100 karakter).', 422);
+        }
+
+        $kodeAntrian = ! empty($pesanan['kode_antrian'])
+            ? (string) $pesanan['kode_antrian']
+            : ProduksiService::formatKodeAntrian((int) $id);
+
+        $db->table('pesanan')->where('id_pesanan', $id)->update([
+            'nama_kurir'   => $namaDriver,
+            'kode_antrian' => $kodeAntrian,
+        ]);
+
+        return $this->ok([
+            'id_pesanan'   => (int) $id,
+            'kode_antrian' => $kodeAntrian,
+            'nama_driver'  => $namaDriver,
+            'nama_kurir'   => $namaDriver,
+        ], 'Info driver berhasil disimpan & disinkronkan ke toko.');
+    }
+
+    /**
      * POST /api/pesanan/konfirmasi-antrian (Anak Owner & Owner)
-     * Verifikasi kode antrian pesanan saat driver datang mengambil pesanan -> status menjadi DALAM_PENGIRIMAN.
+     * Verifikasi kode antrian pesanan saat driver datang mengambil pesanan -> status menjadi DALAM_PENGIRIMAN
+     * serta mencatat waktu_serah_terima real-time.
      */
     public function konfirmasiAntrian()
     {
@@ -576,64 +640,82 @@ class PesananController extends BaseApiController
 
         $data  = $this->input();
         $rules = [
-            'kode_antrian' => 'required|max_length[20]',
+            'kode_antrian' => 'permit_empty|max_length[20]',
             'id_pesanan'   => 'permit_empty|is_natural_no_zero',
             'nama_kurir'   => 'permit_empty|max_length[100]',
+            'nama_driver'  => 'permit_empty|max_length[100]',
         ];
         if (! $this->validateData($data, $rules)) {
-            return $this->gagal('Kode antrian wajib diisi.', 422, $this->validator->getErrors());
+            return $this->gagal('Data verifikasi serah terima tidak valid.', 422, $this->validator->getErrors());
         }
 
         $db = db_connect();
         ProduksiService::ensureKodeAntrianColumn($db);
+        date_default_timezone_set('Asia/Jakarta');
 
-        $kodeInput = $this->normalisasiKodeAntrian((string) $data['kode_antrian']);
-        if ($kodeInput === '') {
-            return $this->gagal('Kode antrian tidak valid.', 422);
+        $kodeInput = $this->normalisasiKodeAntrian((string) ($data['kode_antrian'] ?? ''));
+        $idPesanan = ! empty($data['id_pesanan']) ? (int) $data['id_pesanan'] : 0;
+
+        if ($kodeInput === '' && $idPesanan <= 0) {
+            return $this->gagal('Pilih pesanan atau masukkan kode antrian terlebih dahulu.', 422);
         }
 
-        $pesanan = $db->table('pesanan')->where('kode_antrian', $kodeInput)->get()->getRowArray();
-        if (! $pesanan && preg_match('/^ANT-(\d+)$/', $kodeInput, $matches)) {
-            $idDariKode = (int) $matches[1];
-            $pesanan    = $db->table('pesanan')
-                ->where('id_pesanan', $idDariKode)
-                ->groupStart()
-                    ->where('kode_antrian', null)
-                    ->orWhere('kode_antrian', '')
-                ->groupEnd()
-                ->get()
-                ->getRowArray();
+        $pesanan = null;
+        if ($idPesanan > 0) {
+            $pesanan = $db->table('pesanan')->where('id_pesanan', $idPesanan)->get()->getRowArray();
+            if ($pesanan && $kodeInput !== '') {
+                $kodeOrder = ! empty($pesanan['kode_antrian'])
+                    ? strtoupper((string) $pesanan['kode_antrian'])
+                    : ProduksiService::formatKodeAntrian((int) $pesanan['id_pesanan']);
+                if ($kodeOrder !== $kodeInput) {
+                    return $this->gagal('Kode antrian tidak cocok dengan pesanan yang dipilih.', 422);
+                }
+            }
+        } else {
+            $pesanan = $db->table('pesanan')->where('kode_antrian', $kodeInput)->get()->getRowArray();
+            if (! $pesanan && preg_match('/^ANT-(\d+)$/', $kodeInput, $matches)) {
+                $idDariKode = (int) $matches[1];
+                $pesanan    = $db->table('pesanan')
+                    ->where('id_pesanan', $idDariKode)
+                    ->groupStart()
+                        ->where('kode_antrian', null)
+                        ->orWhere('kode_antrian', '')
+                    ->groupEnd()
+                    ->get()
+                    ->getRowArray();
+            }
         }
 
         if (! $pesanan) {
-            return $this->gagal("Kode antrian '{$kodeInput}' tidak ditemukan.", 404);
+            return $this->gagal($kodeInput !== '' ? "Kode antrian '{$kodeInput}' tidak ditemukan." : 'Pesanan tidak ditemukan.', 404);
         }
 
-        if (! empty($data['id_pesanan']) && (int) $data['id_pesanan'] !== (int) $pesanan['id_pesanan']) {
-            return $this->gagal('Kode antrian tidak cocok dengan pesanan yang dipilih.', 422);
-        }
+        $kodeFinal = ! empty($pesanan['kode_antrian'])
+            ? (string) $pesanan['kode_antrian']
+            : ProduksiService::formatKodeAntrian((int) $pesanan['id_pesanan']);
 
         $statusLama = $pesanan['status_pesanan'];
         if (in_array($statusLama, ['DALAM_PENGIRIMAN', 'SELESAI'], true)) {
-            return $this->gagal("Kode antrian {$kodeInput} sudah dikonfirmasi sebelumnya.", 422);
+            return $this->gagal("Kode antrian {$kodeFinal} sudah dikonfirmasi sebelumnya.", 422);
         }
 
         if (! in_array($statusLama, ['PESANAN_SIAP', 'KURIR_DIPESAN'], true)) {
             return $this->gagal('Pesanan ini belum selesai dibuat oleh Owner, belum bisa diserahkan ke driver.', 422);
         }
 
-        $kodeFinal = ! empty($pesanan['kode_antrian'])
-            ? (string) $pesanan['kode_antrian']
-            : ProduksiService::formatKodeAntrian((int) $pesanan['id_pesanan']);
-        $namaKurir = trim((string) ($data['nama_kurir'] ?? ''));
-        $sekarang  = date('Y-m-d H:i:s');
+        $namaDriverInput = trim((string) ($data['nama_driver'] ?? $data['nama_kurir'] ?? ''));
+        $namaDriverFinal = $namaDriverInput !== ''
+            ? $namaDriverInput
+            : trim((string) ($pesanan['nama_kurir'] ?? ''));
+        $sekarang = date('Y-m-d H:i:s');
 
         $updateData = [
-            'status_pesanan' => 'DALAM_PENGIRIMAN',
-            'kode_antrian'   => $kodeFinal,
+            'status_pesanan'     => 'DALAM_PENGIRIMAN',
+            'kode_antrian'       => $kodeFinal,
+            'waktu_serah_terima' => $sekarang,
         ];
-        if ($namaKurir !== '') {
-            $updateData['nama_kurir'] = $namaKurir;
+        if ($namaDriverFinal !== '') {
+            $updateData['nama_kurir'] = $namaDriverFinal;
         }
 
         $db->transStart();
@@ -648,14 +730,17 @@ class PesananController extends BaseApiController
         $db->transComplete();
 
         if (! $db->transStatus()) {
-            return $this->gagal('Gagal mengonfirmasi kode antrian.', 500);
+            return $this->gagal('Gagal mengonfirmasi serah terima pesanan.', 500);
         }
 
         return $this->ok([
-            'id_pesanan'     => (int) $pesanan['id_pesanan'],
-            'kode_antrian'   => $kodeFinal,
-            'status_pesanan' => 'DALAM_PENGIRIMAN',
-        ], "Kode antrian {$kodeFinal} terkonfirmasi! Pesanan diserahkan ke driver.");
+            'id_pesanan'         => (int) $pesanan['id_pesanan'],
+            'kode_antrian'       => $kodeFinal,
+            'nama_driver'        => $namaDriverFinal !== '' ? $namaDriverFinal : null,
+            'nama_kurir'         => $namaDriverFinal !== '' ? $namaDriverFinal : null,
+            'waktu_serah_terima' => $sekarang,
+            'status_pesanan'     => 'DALAM_PENGIRIMAN',
+        ], "Pesanan {$kodeFinal} berhasil dikonfirmasi & diserahkan ke driver!");
     }
 
     /**

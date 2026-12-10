@@ -42,6 +42,8 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
         $routes->post('pesanan/konfirmasi-antrian', 'PesananController::konfirmasiAntrian');
         $routes->post('pesanan/(:num)/bayar', 'PesananController::bayar/$1');
         $routes->put('pesanan/(:num)/konfirmasi-lunas', 'PesananController::konfirmasiLunas/$1');
+        $routes->put('pesanan/(:num)/info-driver', 'PesananController::simpanInfoDriver/$1');
+        $routes->post('pesanan/(:num)/info-driver', 'PesananController::simpanInfoDriver/$1');
         $routes->post('pesanan/(:num)/kurir-dipesan', 'PesananController::kurirDipesan/$1');
         $routes->put('pesanan/(:num)/kirim', 'PesananController::kirim/$1');
         $routes->post('pesanan/(:num)/konfirmasi-terima', 'PesananController::konfirmasiTerima/$1');
@@ -53,6 +55,7 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
 
         // Stok Bahan Baku (Lihat: Owner & Anak Owner; Penyesuaian: Owner / Anak Owner berizin)
         $routes->get('stok-bahan', 'StokBahanController::index');
+        $routes->get('bahan-baku', 'StokBahanController::index');
         $routes->get('stok-bahan/riwayat', 'StokBahanController::riwayat');
         $routes->post('stok-bahan/penyesuaian', 'StokBahanController::penyesuaian');
 

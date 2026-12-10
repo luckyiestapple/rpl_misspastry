@@ -632,7 +632,12 @@ class _CustomerHomeState extends State<CustomerHome> {
                 ),
                 if (isReady)
                   const Text(
-                    'Pesanan sudah selesai dibuat! Berikan kode ini ke driver untuk verifikasi di toko.',
+                    'Pesanan sudah siap! Teruskan kode ini ke driver untuk dicocokkan saat pengambilan.',
+                    style: TextStyle(fontSize: 10, color: AppColors.textBrown),
+                  )
+                else
+                  const Text(
+                    'Kode antrian otomatis pesanan Anda. Teruskan ke driver saat pesanan siap diambil.',
                     style: TextStyle(fontSize: 10, color: AppColors.textBrown),
                   ),
               ],
@@ -644,6 +649,12 @@ class _CustomerHomeState extends State<CustomerHome> {
   }
 
   void _showOrderTrackingSheet(Map<String, dynamic> initialOrder) {
+    final driverCtrl = TextEditingController(
+      text: (initialOrder['namaDriver'] ?? initialOrder['namaKurir'] ?? '')
+          .toString(),
+    );
+    bool isSavingDriver = false;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -652,23 +663,37 @@ class _CustomerHomeState extends State<CustomerHome> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
-        return AnimatedBuilder(
-          animation: _store,
-          builder: (ctx, _) {
-            final order = _store.orders.firstWhere(
-              (o) => o['id'] == initialOrder['id'],
-              orElse: () => initialOrder,
-            );
-            final status = order['status'] as String;
-            final kodeAntrian = (order['kodeAntrian'] ?? '').toString().trim();
-            final canMarkCourier = status == 'Pesanan Siap';
-            final canConfirmReceived = (status == 'Dalam Pengiriman' ||
-                    status == 'Pesanan Siap') &&
-                order['isReceivedConfirmed'] != true;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return AnimatedBuilder(
+              animation: _store,
+              builder: (ctx, _) {
+                final order = _store.orders.firstWhere(
+                  (o) => o['id'] == initialOrder['id'],
+                  orElse: () => initialOrder,
+                );
+                final status = order['status'] as String;
+                final kodeAntrian =
+                    (order['kodeAntrian'] ?? '').toString().trim();
+                final savedDriver =
+                    (order['namaDriver'] ?? order['namaKurir'] ?? '')
+                        .toString()
+                        .trim();
+                final canInputDriver =
+                    status != 'Dalam Pengiriman' && status != 'Selesai';
+                final canMarkCourier = status == 'Pesanan Siap';
+                final canConfirmReceived = (status == 'Dalam Pengiriman' ||
+                        status == 'Pesanan Siap') &&
+                    order['isReceivedConfirmed'] != true;
 
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-              child: SingleChildScrollView(
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    20,
+                    20,
+                    MediaQuery.of(ctx).viewInsets.bottom + 24,
+                  ),
+                  child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -750,8 +775,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    if (order['namaKurir'] != null &&
-                        order['namaKurir'].toString().isNotEmpty) ...[
+                    if (savedDriver.isNotEmpty) ...[
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),
@@ -759,10 +783,141 @@ class _CustomerHomeState extends State<CustomerHome> {
                           color: AppColors.softGreen,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Text(
-                          'Kurir: ${order['namaKurir']}',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, color: Colors.green),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.delivery_dining,
+                                color: Colors.green, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Driver / Kurir: $savedDriver',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                    color: Colors.green),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (canInputDriver) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.delivery_dining,
+                                    size: 18, color: AppColors.primary),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Info Driver / Kurir Pengambil',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: AppColors.textDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Masukkan nama driver (opsional aplikasi/plat) agar langsung tersinkron ke toko saat pengambilan.',
+                              style: TextStyle(
+                                  fontSize: 11, color: AppColors.textBrown),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: driverCtrl,
+                              decoration: InputDecoration(
+                                labelText: 'Nama Driver / Kurir',
+                                hintText:
+                                    'Contoh: Budi - Gojek (BK 1234 AB)',
+                                isDense: true,
+                                filled: true,
+                                fillColor: AppColors.background,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 42,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12)),
+                                ),
+                                onPressed: isSavingDriver
+                                    ? null
+                                    : () async {
+                                        final nama = driverCtrl.text.trim();
+                                        if (nama.length < 2) {
+                                          ScaffoldMessenger.of(ctx)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                  'Nama driver / kurir wajib diisi.'),
+                                              backgroundColor: Colors.red,
+                                            ),
+                                          );
+                                          return;
+                                        }
+                                        setSheetState(
+                                            () => isSavingDriver = true);
+                                        final res = await _store.saveDriverInfo(
+                                          orderId: order['id'] as String,
+                                          namaDriver: nama,
+                                        );
+                                        if (!ctx.mounted) return;
+                                        setSheetState(
+                                            () => isSavingDriver = false);
+                                        ScaffoldMessenger.of(ctx).showSnackBar(
+                                          SnackBar(
+                                            content: Text(res['message'] ??
+                                                'Info driver disimpan'),
+                                            backgroundColor:
+                                                res['success'] == true
+                                                    ? Colors.green
+                                                    : Colors.red,
+                                          ),
+                                        );
+                                      },
+                                icon: isSavingDriver
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                            color: Colors.white,
+                                            strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.save_outlined,
+                                        color: Colors.white, size: 16),
+                                label: Text(
+                                  isSavingDriver
+                                      ? 'Menyimpan...'
+                                      : 'Simpan Info Driver',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -900,10 +1055,12 @@ class _CustomerHomeState extends State<CustomerHome> {
                 ),
               ),
             );
+              },
+            );
           },
         );
       },
-    );
+    ).whenComplete(driverCtrl.dispose);
   }
 
   // ==========================================================
@@ -1720,6 +1877,51 @@ class _CustomerHomeState extends State<CustomerHome> {
                         const SizedBox(height: 10),
                         _buildQueueCodeBanner(kodeAntrian, status),
                       ],
+                      if ((order['namaDriver'] ?? order['namaKurir'] ?? '')
+                          .toString()
+                          .trim()
+                          .isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.delivery_dining,
+                                  color: Colors.green, size: 15),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Driver: ${(order['namaDriver'] ?? order['namaKurir']).toString()}',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.green,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (status != 'Dalam Pengiriman' &&
+                          status != 'Selesai')
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => _showOrderTrackingSheet(order),
+                              icon: const Icon(Icons.delivery_dining, size: 15),
+                              label: const Text(
+                                'Input Nama Driver / Kurir',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (order['isReceivedConfirmed'] == true)
                         const Padding(
                           padding: EdgeInsets.only(top: 6),
