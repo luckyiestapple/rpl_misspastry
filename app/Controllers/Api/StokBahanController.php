@@ -50,7 +50,37 @@ class StokBahanController extends BaseApiController
             return $this->gagal('Akses ditolak.', 403);
         }
 
-        $data = db_connect()->table('stok_bahan')
+        $db = db_connect();
+        if ($db->tableExists('master_bahan_baku')) {
+            $masterList = $db->table('master_bahan_baku')->get()->getResultArray();
+            if (! empty($masterList)) {
+                $existingNames = array_map(
+                    static fn ($r) => strtolower(trim((string) $r['nama_bahan'])),
+                    $db->table('stok_bahan')->select('nama_bahan')->get()->getResultArray()
+                );
+                $existingSet = array_flip($existingNames);
+                $hasBahanBakuId = $db->fieldExists('bahan_baku_id', 'stok_bahan');
+
+                foreach ($masterList as $m) {
+                    $key = strtolower(trim((string) ($m['nama_bahan'] ?? '')));
+                    if ($key === '' || isset($existingSet[$key])) {
+                        continue;
+                    }
+                    $row = [
+                        'nama_bahan'  => $m['nama_bahan'],
+                        'jumlah_stok' => 0,
+                        'satuan'      => $m['satuan_default'] ?? 'gram',
+                    ];
+                    if ($hasBahanBakuId) {
+                        $row['bahan_baku_id'] = $m['id'];
+                    }
+                    $db->table('stok_bahan')->insert($row);
+                    $existingSet[$key] = true;
+                }
+            }
+        }
+
+        $data = $db->table('stok_bahan')
             ->orderBy('nama_bahan', 'ASC')
             ->get()
             ->getResultArray();

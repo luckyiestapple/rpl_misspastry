@@ -3,8 +3,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  static const String baseUrl = 'https://popcorn-comment-deviation.ngrok-free.dev/api';
-
+  static const String baseUrl = 'http://localhost:8080/api';
+  
   static String? _token;
   static Map<String, dynamic>? currentUser;
 

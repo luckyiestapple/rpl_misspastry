@@ -19,6 +19,16 @@ class _KelolaResepScreenState extends State<KelolaResepScreen> {
   void initState() {
     super.initState();
     _store.addListener(_onStoreChanged);
+    _refreshData();
+  }
+
+  Future<void> _refreshData() async {
+    await Future.wait([
+      _store.fetchProducts(),
+      _store.fetchIngredients(),
+      _store.fetchRecipes(),
+    ]);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -31,7 +41,23 @@ class _KelolaResepScreenState extends State<KelolaResepScreen> {
     if (mounted) setState(() {});
   }
 
-  void _showRecipeFormDialog({Map<String, dynamic>? existingRecipe}) {
+  Future<void> _showRecipeFormDialog(
+      {Map<String, dynamic>? existingRecipe}) async {
+    await Future.wait([
+      _store.fetchProducts(),
+      _store.fetchIngredients(),
+    ]);
+    if (!mounted) return;
+    if (_store.products.isEmpty || _store.ingredients.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Data produk atau bahan baku masih kosong.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
     final bool isEdit = existingRecipe != null;
     final List<String> productChoices = _store.products
         .map((p) => p['name'] as String)
@@ -183,7 +209,11 @@ class _KelolaResepScreenState extends State<KelolaResepScreen> {
                                 children: [
                                   Expanded(
                                     child: DropdownButtonFormField<String>(
-                                      initialValue: item['ingredientId'] as String,
+                                      initialValue: _store.ingredients.any((i) =>
+                                              i['id'] == item['ingredientId'])
+                                          ? item['ingredientId'] as String
+                                          : _store.ingredients.first['id']
+                                              as String,
                                       isExpanded: true,
                                       decoration: const InputDecoration(
                                         labelText: 'Bahan Baku',
@@ -353,8 +383,11 @@ class _KelolaResepScreenState extends State<KelolaResepScreen> {
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+      body: RefreshIndicator(
+        onRefresh: _refreshData,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -421,7 +454,7 @@ class _KelolaResepScreenState extends State<KelolaResepScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'Takaran per: ${recipe['yieldInfo']}',
+                                  'Hasil: ${recipe['hasilLabel'] ?? '${recipe['hasilJadi'] ?? 1} ${recipe['satuanHasil'] ?? 'Pcs'}'} • ${recipe['yieldInfo']}',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     color: AppColors.primary,
@@ -458,16 +491,35 @@ class _KelolaResepScreenState extends State<KelolaResepScreen> {
                       ...ingredients.map((ing) {
                         final qty = (ing['qty'] as num).toDouble();
                         final unit = ing['unit'] as String;
+                        final stockQty =
+                            (ing['stockQty'] as num?)?.toDouble() ?? 0.0;
+                        final stockUnit =
+                            (ing['stockUnit'] ?? '').toString();
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                '• ${ing['name']}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textDark,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '• ${ing['name']}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textDark,
+                                      ),
+                                    ),
+                                    if (stockUnit.isNotEmpty)
+                                      Text(
+                                        '  Stok gudang: ${_store.formatQuantity(stockQty, stockUnit)}',
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          color: AppColors.textBrown,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                               Container(
@@ -498,6 +550,7 @@ class _KelolaResepScreenState extends State<KelolaResepScreen> {
             const SizedBox(height: 70),
           ],
         ),
+      ),
       ),
     );
   }

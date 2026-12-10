@@ -446,37 +446,48 @@ class DummyDataStore extends ChangeNotifier {
       for (final item in list) {
         final m = item as Map<String, dynamic>;
         final idResep = m['id_resep']?.toString() ?? '';
-        List<Map<String, dynamic>> detailIngs = [];
-        if (idResep.isNotEmpty) {
+        List<dynamic> rawBahan = [];
+        if (m['bahan'] is List) {
+          rawBahan = m['bahan'] as List;
+        } else if (idResep.isNotEmpty) {
           try {
             final resDetail = await ApiService.get('/resep/$idResep');
             if (resDetail is Map &&
                 resDetail['status'] == true &&
                 resDetail['data'] is Map &&
                 resDetail['data']['bahan'] is List) {
-              detailIngs = (resDetail['data']['bahan'] as List).map((b) {
-                final bm = b as Map<String, dynamic>;
-                return {
-                  'ingredientId': bm['id_bahan'].toString(),
-                  'name': bm['nama_bahan'] ?? '-',
-                  'qty': double.tryParse(bm['takaran'].toString()) ?? 0.0,
-                  'unit': bm['satuan_takaran'] ?? 'g',
-                };
-              }).toList();
+              rawBahan = resDetail['data']['bahan'] as List;
             }
           } catch (_) {}
         }
+
+        final detailIngs = rawBahan.map((b) {
+          final bm = b as Map<String, dynamic>;
+          return {
+            'ingredientId': bm['id_bahan'].toString(),
+            'name': bm['nama_bahan'] ?? '-',
+            'qty': double.tryParse(bm['takaran'].toString()) ?? 0.0,
+            'unit': bm['satuan_takaran'] ?? bm['satuan_stok'] ?? 'g',
+            'stockQty': double.tryParse(bm['jumlah_stok']?.toString() ?? '0') ?? 0.0,
+            'stockUnit': bm['satuan_stok']?.toString() ?? '',
+          };
+        }).toList();
+
         final hasilJadi = double.tryParse(m['hasil_jadi']?.toString() ?? '1') ?? 1.0;
         final satuanHasil = m['satuan_hasil']?.toString() ?? 'Pcs';
+        final hasilLabel =
+            '${hasilJadi == hasilJadi.roundToDouble() ? hasilJadi.toInt() : hasilJadi} $satuanHasil';
         loaded.add({
           'id': idResep,
           'id_produk': m['id_produk'],
+          'recipeName': m['nama_resep'] ?? '-',
           'productName': m['nama_kue'] ?? m['nama_resep'] ?? '-',
           'hasilJadi': hasilJadi,
           'satuanHasil': satuanHasil,
           'yieldInfo': m['langkah_pembuatan']?.toString().isNotEmpty == true
               ? m['langkah_pembuatan'].toString()
-              : '${hasilJadi.toStringAsFixed(0)} $satuanHasil',
+              : hasilLabel,
+          'hasilLabel': hasilLabel,
           'ingredients': detailIngs,
         });
       }

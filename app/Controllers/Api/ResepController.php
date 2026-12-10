@@ -20,12 +20,35 @@ class ResepController extends BaseApiController
             return $this->gagal('Anda tidak memiliki izin melihat resep.', 403);
         }
 
-        $data = db_connect()->table('resep r')
-            ->select('r.*, p.nama_kue')
+        $db   = db_connect();
+        $data = $db->table('resep r')
+            ->select('r.id_resep, r.id_produk, r.nama_resep, r.hasil_jadi, r.satuan_hasil, r.langkah_pembuatan, p.nama_kue, p.kategori, p.harga, p.status_ketersediaan')
             ->join('produk p', 'p.id_produk = r.id_produk', 'left')
             ->orderBy('r.nama_resep', 'ASC')
             ->get()
             ->getResultArray();
+
+        if (empty($data)) {
+            return $this->ok([]);
+        }
+
+        $resepIds = array_column($data, 'id_resep');
+        $allBahan = $db->table('detail_resep dr')
+            ->select('dr.id_detail_resep, dr.id_resep, dr.id_bahan, dr.takaran, dr.satuan_takaran, sb.nama_bahan, sb.jumlah_stok, sb.satuan AS satuan_stok')
+            ->join('stok_bahan sb', 'sb.id_bahan = dr.id_bahan')
+            ->whereIn('dr.id_resep', $resepIds)
+            ->orderBy('dr.id_detail_resep', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $bahanByResep = [];
+        foreach ($allBahan as $b) {
+            $bahanByResep[$b['id_resep']][] = $b;
+        }
+
+        foreach ($data as &$resep) {
+            $resep['bahan'] = $bahanByResep[$resep['id_resep']] ?? [];
+        }
 
         return $this->ok($data);
     }
@@ -37,9 +60,9 @@ class ResepController extends BaseApiController
             return $this->gagal('Anda tidak memiliki izin melihat resep.', 403);
         }
 
-        $db = db_connect();
+        $db    = db_connect();
         $resep = $db->table('resep r')
-            ->select('r.*, p.nama_kue')
+            ->select('r.id_resep, r.id_produk, r.nama_resep, r.hasil_jadi, r.satuan_hasil, r.langkah_pembuatan, p.nama_kue, p.kategori, p.harga, p.status_ketersediaan')
             ->join('produk p', 'p.id_produk = r.id_produk', 'left')
             ->where('r.id_resep', $id)
             ->get()
@@ -50,9 +73,10 @@ class ResepController extends BaseApiController
         }
 
         $resep['bahan'] = $db->table('detail_resep dr')
-            ->select('dr.*, sb.nama_bahan')
+            ->select('dr.id_detail_resep, dr.id_resep, dr.id_bahan, dr.takaran, dr.satuan_takaran, sb.nama_bahan, sb.jumlah_stok, sb.satuan AS satuan_stok')
             ->join('stok_bahan sb', 'sb.id_bahan = dr.id_bahan')
             ->where('dr.id_resep', $id)
+            ->orderBy('dr.id_detail_resep', 'ASC')
             ->get()
             ->getResultArray();
 

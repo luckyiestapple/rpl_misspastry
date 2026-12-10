@@ -13,6 +13,8 @@ class ResepModel extends Model
     protected $allowedFields    = [
         'id_produk',
         'nama_resep',
+        'hasil_jadi',
+        'satuan_hasil',
         'langkah_pembuatan',
     ];
     protected $useTimestamps = false;
